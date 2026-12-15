@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.11.8 (2026-12-15, 홈 기준서 삭제 · 기준서만 있어도 신청 오프·인력·규칙·설정 열림 · 기준서·근무표 엑셀이 모두 있어야 근무표·개인 달력·통계 열림 · 파트장 D→DZ 모든 신청 경로 · 신청 직접 등록 종류를 근무표 근무 종류와 같게 · 근무표 툴바 버튼 위치 고정(요약은 상단으로) · 파일 삭제 즉시 반영 · 홈 할 일에 삭제 버튼 · 상단 버튼은 근무표 화면에만 · 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.11.9 (2026-12-15, 기준서만 있으면 규칙·설정만 열림 (신청 오프·인력은 근무표 엑셀도 필요) · 홈 기준서 삭제 · 기준서·근무표 엑셀이 모두 있어야 근무표·개인 달력·통계 열림 · 파트장 D→DZ 모든 신청 경로 · 신청 직접 등록 종류를 근무표 근무 종류와 같게 · 근무표 툴바 버튼 위치 고정(요약은 상단으로) · 파일 삭제 즉시 반영 · 홈 할 일에 삭제 버튼 · 상단 버튼은 근무표 화면에만 · 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -1752,7 +1752,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.11.8';
+const MAKER_VER = 'v0.11.9';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2148,9 +2148,9 @@ function renderHistory() {
 
 /* ---------- 화면 전환 ---------- */
 const TITLES = { home: '홈', grid: '근무표', req: '신청 오프', staff: '인력', rules: '규칙·설정', stats: '통계·균등', cal: '개인 달력' };
-// 화면 잠금 (v0.11.8): 신청 오프·인력·규칙·설정은 기준서만 있으면, 근무표·개인 달력·통계·균등·자동 생성은 기준서와 근무표 엑셀이 모두 있어야 열림
+// 화면 잠금 (v0.11.9): 규칙·설정은 기준서만 있으면, 근무표·신청 오프·인력·개인 달력·통계·균등·자동 생성은 기준서와 근무표 엑셀이 모두 있어야 열림
 // 홈 '직접 넣기'로만 기준서 없이 규칙·설정을 열 수 있음
-const GUIDE_SCREENS = ['req', 'staff', 'rules'], FILE_SCREENS = ['grid', 'cal', 'stats'];
+const GUIDE_SCREENS = ['rules'], FILE_SCREENS = ['grid', 'req', 'staff', 'cal', 'stats'];
 const LOCKED_SCREENS = GUIDE_SCREENS.concat(FILE_SCREENS);
 const hasGuide = () => !CFG.noGuide;
 const appReady = () => !!ST.file && hasGuide();
