@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.10 (2026-12-15, 기준서 v1.3 반영) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.11 (2026-12-15, 기준서 v1.4 반영: 입력값 변경안) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -114,6 +114,7 @@ table.grid{border-collapse:separate;border-spacing:0;font-variant-numeric:tabula
 .cell.DZ{color:#475467;font-size:10.5px;font-weight:600}
 .cell.EDU{background:var(--edu-bg);color:var(--edu);font-size:11px}
 .cell.req{background:var(--req)!important}
+.cell.apv::after{content:"";position:absolute;left:0;bottom:0;border-style:solid;border-width:7px 0 0 7px;border-color:transparent transparent transparent var(--brand)}
 .cell.req.N{color:var(--n-bg)}
 .cell.lock::before{content:"";position:absolute;right:0;top:0;border-style:solid;border-width:0 7px 7px 0;border-color:transparent #667085 transparent transparent}
 .cell.fixed::before{border-color:transparent #26306b transparent transparent}
@@ -970,6 +971,7 @@ const LS = (() => {
         offOnly: p.cells.map((c, d) => (!p.locked && p.fixed[d] && c === 'OFF') ? 1 : 0),
         fcode: p.cells.slice(), prevCode: p.prev.slice(),
         prevNrem: p.prevNrem, sCarry: p.sCarry || 0, offTail, balance: p.balance, pf,
+        soft: p.soft ? p.soft.slice() : null, // 입력값 변경안: 노란색 아닌 입력값(바꾸면 비용)
         // H17: 잔여 연차(연가계 − 전월 F누계 − 입력 F). 0 이하이면 추가 OFF를 F 대신 O로. 연가계를 모르면 null
         leftF: p.leaveTotal > 0 ? p.leaveTotal - p.prevFcum - p.cells.filter((c, d) => p.fixed[d] && c === 'F').length : null,
       };
@@ -1043,6 +1045,10 @@ const LS = (() => {
     const type = P.map(p => new Int8Array(T));
     const prevT = P.map(p => Int8Array.from(p.prevCode.map(c => C2T(c))));
     const isFixed = P.map(p => Int8Array.from(p.fixed));
+    // 입력값 변경안 (기준서 12장): 노란색 아닌 입력값은 바꿀 수 있지만 비용. 같은 주 안 OFF 옮기기 < 근무 종류 바꾸기 < 다른 주로 OFF 옮기기
+    const softT = P.map(p => p.soft ? Int8Array.from(p.soft.map(c => c ? C2T(c) : -1)) : null);
+    const weekOf = new Int8Array(T); S.weeks.forEach((w, wi) => w.days.forEach(d => { weekOf[d] = wi; }));
+    const CH = { move: 60, shift: 140, cross: 80 };
     P.forEach((p, i) => { for (let d = 0; d < T; d++) if (p.fixed[d]) type[i][d] = C2T(p.fcode[d]); });
     // 고정 코드 집계 (주별 P/Q, G, S)
     const fixedInfo = P.map(p => {
@@ -1066,6 +1072,9 @@ const LS = (() => {
       for (let i = 0; i < NP; i++) if (P[i].staff && (isFixed[i][d] || !P[i].mod)) { const t = type[i][d]; if (t <= TN) need[t]--; }
       const fr = []; for (let i = 0; i < NP; i++) if (free(i, d)) { fr.push(i); type[i][d] = TO; }
       shuffle(fr, rnd);
+      // 입력값 변경안: 원래 근무를 먼저 넣고, 원래 OFF였던 사람은 마지막에 고름
+      fr.sort((a, b) => (softT[a] && softT[a][d] === TO ? 1 : 0) - (softT[b] && softT[b][d] === TO ? 1 : 0));
+      for (const s of [TN, TD, TE]) for (const i of fr) { if (need[s] > 0 && softT[i] && softT[i][d] === s && type[i][d] === TO && P[i].shiftMask[s]) { type[i][d] = s; need[s]--; } }
       for (const s of [TN, TD, TE]) {
         let k = need[s];
         for (let j = 0; j < fr.length && k > 0; j++) { const i = fr[j]; if (type[i][d] !== TO || !P[i].shiftMask[s] || (s === TN && noN[i][d])) continue; type[i][d] = s; k--; }
@@ -1122,6 +1131,19 @@ const LS = (() => {
       let orun = p.offTail, longs = 0, best = 0;
       for (let d = 0; d < T; d++) { if (ty[d] === TO) { orun++; if (orun === S.L.longOff) longs++; if (orun > best) best = orun; } else orun = 0; }
       if (best < S.L.longOff) c += H14;
+      // 입력값 변경 비용
+      const sf = softT[i];
+      if (sf) {
+        let ow = null;
+        for (let d = 0; d < T; d++) {
+          const o = sf[d], t = ty[d];
+          if (o >= 0 || !isFixed[i][d]) { if (!ow) ow = new Int8Array(S.weeks.length); if (o === TO) ow[weekOf[d]]++; if (t === TO) ow[weekOf[d]]--; } // 주별: 원래 입력 OFF 수 − 지금 OFF 수
+          if (o < 0) continue; const oo = o === TO, to = t === TO;
+          if (oo && to) continue; if (!oo && !to && (o === t || (isDT(o) && isDT(t)))) continue;
+          c += oo !== to ? CH.move : CH.shift;
+        }
+        if (ow) for (let w = 0; w < ow.length; w++) if (ow[w] > 0) c += CH.cross * ow[w]; // 그 주 OFF가 줄면 다른 주로 옮긴 것
+      }
       if (pf.long && longs < 2) c += Wt.pref * 2;
       // S03 2일 블록 D→E
       for (let d = 0; d + 1 < T; d++) if (isDT(ty[d]) && ty[d + 1] === TE && seq[6 + d] === TO && (d + 2 >= T || ty[d + 2] === TO)) c += Wt.split2;
@@ -1693,7 +1715,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.10';
+const MAKER_VER = 'v0.11';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1976,7 +1998,7 @@ async function openSheet(name) {
   attachPrevInfo(raw, name);
   // 인력 화면에서 바꾼 이름 적용 (엑셀 이름은 xname 에 보관)
   raw.persons.forEach(p => { const s = staffCfg(p.name); if (s && s.name.trim() !== p.name.trim()) { p.xname = p.xname || p.name; p.name = s.name.trim(); } });
-  Object.assign(ST, { sheet: name, raw, sel: null, hist: [], locks: new Set(), reqList: [], pcD: null, allow: new Set(), focus: null });
+  Object.assign(ST, { sheet: name, raw, sel: null, hist: [], locks: new Set(), reqList: [], pcD: null, allow: new Set(), focus: null, approved: new Map() }); // approved: 입력값 변경안으로 바꾼 칸 → 바꾸기 전 값
   ST.orig = raw.persons.map(p => p.cells.slice());
   ST.input = raw.persons.map(p => p.cells.map(c => c !== ''));
   ST.yellow = raw.persons.map(p => p.yellow.slice());
@@ -1986,7 +2008,7 @@ async function openSheet(name) {
   ST.origHasEmpty = ST.orig.some((r, i) => isMod(i) && r.some(c => !c));
   const sv = await DB.get(stateKey());
   if (sv && sv.T === raw.T && sv.n === raw.persons.length) {
-    ST.grid = sv.grid; ST.reqAdd = sv.reqAdd; ST.locks = new Set(sv.locks || []); ST.reqList = sv.reqList || []; ST.allow = new Set(sv.allow || []);
+    ST.grid = sv.grid; ST.reqAdd = sv.reqAdd; ST.locks = new Set(sv.locks || []); ST.reqList = sv.reqList || []; ST.allow = new Set(sv.allow || []); ST.approved = new Map((sv.approved || []).filter(Array.isArray));
     ST.yellow = ST.yellow.map((r, i) => r.map((y, d) => y || ST.reqAdd[i][d]));
   }
   DB.set('lastSheet:' + ST.file.name, name);
@@ -2000,7 +2022,7 @@ function ensureStaff() {
   if (added) { saveCfg(); toast(`설정에 없는 이름 ${added}명을 일반 그룹으로 추가했어요. 인력 화면에서 확인해 주세요.`); }
 }
 let saveT = null;
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (ST.file) DB.set(stateKey(), { T: ST.raw.T, n: P().length, grid: ST.grid, reqAdd: ST.reqAdd, locks: [...ST.locks], reqList: ST.reqList || [], allow: [...ST.allow] }); }, 400); }
+function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (ST.file) DB.set(stateKey(), { T: ST.raw.T, n: P().length, grid: ST.grid, reqAdd: ST.reqAdd, locks: [...ST.locks], reqList: ST.reqList || [], allow: [...ST.allow], approved: [...(ST.approved || new Map())] }); }, 400); }
 
 /* ---------- 모델·검증 ---------- */
 function isFixedCell(i, d, mode, grid) {
@@ -2013,7 +2035,7 @@ function isFixedCell(i, d, mode, grid) {
   if (mode === 'empty') return g[i][d] !== '';
   return false; // 'yellow': 노란 칸·잠금만 유지
 }
-function buildModel(grid, mode) {
+function buildModel(grid, mode, base) {
   const raw = ST.raw;
   const raw2 = Object.assign({}, raw, { persons: raw.persons.map((p, i) => Object.assign({}, p, { cells: grid[i].slice(), yellow: ST.yellow[i].map((y, d) => y || ST.reqAdd[i][d]) })) });
   const M = Engine.buildMonth(raw2, CFG);
@@ -2021,6 +2043,8 @@ function buildModel(grid, mode) {
     p.fixed = grid[i].map((c, d) => isFixedCell(i, d, mode, grid));
     p.hardFixed = grid[i].map((c, d) => !isMod(i) || ST.locks.has(i + ',' + d) || ST.yellow[i][d] || ST.reqAdd[i][d] || (ST.origHasEmpty && ST.input[i][d] && c === ST.orig[i][d]));
     if (isRemoved(i)) { p.locked = true; p.countStaff = false; p.balance = false; p.removed = true; }
+    // 입력값 변경안: 사용자가 고른 방식(base)이면 그대로 둘 칸 중 노란색·잠금·수정금지가 아닌 칸 = 바꿀 수 있는 입력값
+    if (mode === 'propose') p.soft = grid[i].map((c, d) => !p.fixed[d] && c && isFixedCell(i, d, base || 'empty', grid) ? c : '');
     if (mode !== 'validate') p.cells = p.cells.map((c, d) => p.fixed[d] ? c : '');
   });
   return M;
@@ -2365,8 +2389,8 @@ function renderGrid() {
       const c = ST.grid[i][d] || '', k = i + ',' + d, sev = ST.cellSev[k];
       const fixed = ST.input[i][d] && c === ST.orig[i][d];
       const xs = ST.sel ? (ST.sel.i === i ? ' xrow' : '') + (ST.sel.d === d ? ' xcol' : '') : '';
-      const cls = ['cell' + xs, c ? cellCls(c) : '', (ST.yellow[i][d] || ST.reqAdd[i][d]) ? 'req' : '', fixed && !ST.yellow[i][d] ? 'lock fixed' : '', ST.locks.has(k) ? 'lock' : '', sev === 'error' ? 'e-err' : sev === 'warn' ? 'e-warn' : '', ST.sel && ST.sel.i === i && ST.sel.d === d ? 'sel' : '', fs2 && (fs2.cells.has(k)) ? 'fc' : '', M.days[d].dow === 1 ? 'wkstart' : '', d === 0 ? 'febstart' : ''].join(' ');
-      const rq = (ST.yellow[i][d] || ST.reqAdd[i][d]) ? reqMemo(i, d) : '';
+      const cls = ['cell' + xs, c ? cellCls(c) : '', (ST.yellow[i][d] || ST.reqAdd[i][d]) ? 'req' : '', fixed && !ST.yellow[i][d] ? 'lock fixed' : '', ST.locks.has(k) ? 'lock' : '', ST.approved && ST.approved.has(k) && c !== ST.approved.get(k) ? 'apv' : '', sev === 'error' ? 'e-err' : sev === 'warn' ? 'e-warn' : '', ST.sel && ST.sel.i === i && ST.sel.d === d ? 'sel' : '', fs2 && (fs2.cells.has(k)) ? 'fc' : '', M.days[d].dow === 1 ? 'wkstart' : '', d === 0 ? 'febstart' : ''].join(' ');
+      const rq = (ST.yellow[i][d] || ST.reqAdd[i][d]) ? reqMemo(i, d) : (ST.approved && ST.approved.has(k) && c !== ST.approved.get(k) ? `입력값 변경안으로 바꾼 칸 (바꾸기 전 ${ST.approved.get(k) || '빈 칸'}, 승인함)` : '');
       h += `<td class="${cls}" data-i="${i}" data-d="${d}"${rq ? ` title="${esc(rq)}"` : ''}>${esc(c === 'OFF' ? '휴' : c)}</td>`;
     }
     const s = xlStats(i), lead = g === 'M';
@@ -3389,9 +3413,24 @@ function renderWiz() {
           <dl><dt>근무수 범위</dt><dd>${bs.w}</dd><dt>N 개수 범위</dt><dd>${bs.n}</dd><dt>4·5일 연속</dt><dd>${cnt('S01')}회</dd><dt>2일 블록 D→E</dt><dd>${cnt('S03')}건</dd><dt>인계</dt><dd>${cnt('S04')}회</dd><dt>경고 합계</dt><dd>${c.V.summary.warn || 0}</dd><dt>바뀌는 칸</dt><dd>${c.changes.length}칸</dd><dt>다른 후보와 다른 칸</dt><dd>${c.diffs}</dd><dt>계산</dt><dd>${(c.ms / 1000).toFixed(1)}초 · 약 ${Math.max(1, Math.round(c.iters / 10000))}만 번 시도</dd></dl>${same >= 0 ? `<div class="faint" style="font-size:11.5px;margin-top:4px">후보 ${'ABC'[same]}와 같아요</div>` : ''}
           <button class="btn sm pri" data-apply="${k}" style="margin-top:10px;width:100%;justify-content:center">이 후보 넣기</button></div>`;
       }).join('')}</div>
-      ${WZ.cands.some(c => c.V.summary.error) ? `<div class="banner" style="margin-top:14px">필수 규칙을 다 지키지 못한 후보가 있어요. 입력값(신청·잠금)끼리 부딪히거나 인원이 모자랄 수 있어요. 계산 시간을 늘려 다시 해 보거나, 오류 위치를 보고 입력값을 조정해 주세요.</div>` : ''}
+      ${propHTML()}
+      ${WZ.cands.some(c => c.V.summary.error) && !WZ.propTried ? `<div class="banner" style="margin-top:14px">필수 규칙을 다 지키지 못한 후보가 있어요. 입력값(신청·잠금)끼리 부딪히거나 인원이 모자랄 수 있어요. 계산 시간을 늘려 다시 해 보거나, 오류 위치를 보고 입력값을 조정해 주세요.</div>` : ''}
       <div class="wfoot"><button class="btn" id="wBack">조건 다시 정하기</button><span class="sp"></span><button class="btn" id="wClose">닫기</button></div>`;
   }
+}
+// 입력값 변경안 / 충돌 리포트 (기준서 12장)
+function propHTML() {
+  if (!WZ.propTried) return '';
+  const c = WZ.prop, li = s => `<li>${esc(s)}</li>`;
+  const conflict = (cc, title) => { const es = cc ? cc.V.issues.filter(x => x.sev === 'error') : []; return es.length ? `<div style="margin-top:10px"><b>${title}</b><ul style="margin:6px 0 0;padding-left:18px;line-height:1.7">${es.slice(0, 12).map(x => li(x.msg + ' (' + ruleLabel(x.id) + ')')).join('')}${es.length > 12 ? li('외 ' + (es.length - 12) + '건') : ''}</ul><div class="faint" style="font-size:12px;margin-top:6px">규칙을 임의로 어기지 않아요. 신청자와 조율하거나, 근무표 화면 검증 결과에서 해당 항목을 '이번 달만 허용'으로 처리할 수 있어요.</div></div>` : ''; };
+  if (!c) { const b = WZ.cands.slice().sort((a, b2) => a.V.summary.error - b2.V.summary.error)[0]; return `<div class="card" style="margin-top:14px;padding:14px 16px;border-color:var(--err)"><b>필수 규칙을 모두 지키는 근무표를 만들 수 없어요</b><div class="muted" style="font-size:12.5px;margin-top:4px">노란색이 아닌 입력값을 바꿔 봐도 해결되지 않았어요 (노란 신청 칸·행사·수정금지 행은 바꾸지 않아요).</div>${conflict(b, '충돌 리포트')}</div>`; }
+  const lines = propLines(c), left = c.V.summary.error || 0;
+  return `<div class="card" style="margin-top:14px;padding:14px 16px;border-color:var(--brand)"><div style="display:flex;gap:10px;align-items:center"><b>입력값 변경안</b><span class="pill ${left ? '' : 'ok'}">${left ? '필수 위반 ' + left + '건으로 줄어듦' : '필수 규칙 모두 통과'}</span></div>
+    <div class="muted" style="font-size:12.5px;margin-top:4px">필수 규칙을 모두 지키려면 노란색이 아닌 입력값 ${c.inCh.length}칸을 바꿔야 해요. 노란 신청 칸·행사·수정금지 행은 그대로예요. 자동으로 넣지 않으니 보고 승인해 주세요.</div>
+    <ul style="margin:8px 0 0;padding-left:18px;line-height:1.75">${lines.map(x => `<li>${esc(x.t)} <span class="faint">· ${esc(x.why)}</span></li>`).join('')}</ul>
+    ${c.solved && c.solved.length ? `<div style="margin-top:8px;font-size:12.5px"><b>해결되는 문제</b><ul style="margin:4px 0 0;padding-left:18px;line-height:1.7">${c.solved.slice(0, 8).map(li).join('')}${c.solved.length > 8 ? li('외 ' + (c.solved.length - 8) + '건') : ''}</ul></div>` : ''}
+    ${conflict(left ? c : null, '그래도 남는 문제 (충돌 리포트)')}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm pri" data-applyprop="1">이 변경안 승인하고 넣기</button><span class="faint" style="font-size:12px;align-self:center">넣은 뒤 바뀐 입력값 칸은 근무표에 표시되고, 되돌리기로 취소할 수 있어요</span></div></div>`;
 }
 function lsSource() { return document.getElementById('ls-src').textContent; }
 async function runGeneration() {
@@ -3404,14 +3443,14 @@ async function runGeneration() {
   const PH1 = 12000, PH2 = 15000;
   const url = URL.createObjectURL(new Blob([lsSource() + '\nself.onmessage=e=>{try{self.postMessage({ok:1,r:LS.solve(e.data.S,e.data.opt)})}catch(err){self.postMessage({ok:0,err:String(err)})}}'], { type: 'text/javascript' }));
   let base = Date.now() % 100000;
-  const batch = (jobs, timeMs) => Promise.all(jobs.map(j => new Promise(res => {
-    let w; try { w = new Worker(url); } catch (e) { res(LS.solve(S, { seed: j.seed, timeMs: Math.min(timeMs, 6000), wmul: j.strat.wmul })); return; }
+  const batch = (jobs, timeMs, SS = S) => Promise.all(jobs.map(j => new Promise(res => {
+    let w; try { w = new Worker(url); } catch (e) { res(LS.solve(SS, { seed: j.seed, timeMs: Math.min(timeMs, 6000), wmul: j.strat.wmul })); return; }
     w.onmessage = e => { w.terminate(); res(e.data.ok ? e.data.r : null); };
-    w.onerror = () => { w.terminate(); res(LS.solve(S, { seed: j.seed, timeMs: Math.min(timeMs, 6000), wmul: j.strat.wmul })); };
-    w.postMessage({ S, opt: { seed: j.seed, timeMs, wmul: j.strat.wmul } });
+    w.onerror = () => { w.terminate(); res(LS.solve(SS, { seed: j.seed, timeMs: Math.min(timeMs, 6000), wmul: j.strat.wmul })); };
+    w.postMessage({ S: SS, opt: { seed: j.seed, timeMs, wmul: j.strat.wmul } });
   }))).then(rs => rs.map((r, k) => r && Object.assign(r, { strat: jobs[k].strat })));
-  const evalR = r => {
-    const grid = ST.grid.map((row, i) => row.map((c, d) => { const v = r.grid[i][d]; return v == null || v === '' ? c : v; }));
+  const evalR = r => evalGrid(ST.grid.map((row, i) => row.map((c, d) => { const v = r.grid[i][d]; return v == null || v === '' ? c : v; })), r);
+  const evalGrid = (grid, r) => {
     const Mv = buildModel(grid, 'validate'); const V = applyAllow(Engine.validate(Mv, { inputCells: true }));
     const changes = []; grid.forEach((row, i) => row.forEach((c, d) => { if (c !== ST.grid[i][d]) changes.push([i, d, c]); }));
     return { grid, V, M: Mv, changes, cost: r.cost, ms: r.ms, iters: r.iters || 0, strat: r.strat, sig: grid.map(x => x.join(',')).join('|') };
@@ -3430,12 +3469,65 @@ async function runGeneration() {
     const per = Math.max(1, Math.floor(K / retry.length));
     take(await batch(retry.flatMap((s, q) => Array.from({ length: per }, (_, k) => ({ seed: 99991 + q * 131 + k * 7919 + base, strat: s }))), PH2));
   }
+  // 필수 규칙을 모두 지킬 수 없으면: 노란색 아닌 입력값을 바꾸는 변경안 찾기 (기준서 v1.4 12장. 자동 적용 안 함, 사용자가 승인)
+  WZ.prop = null; WZ.propTried = false;
+  const minErr = Math.min(...STRATS.map(s => best[s.name] ? errs(best[s.name]) : 1e9));
+  if (WZ.mode !== 'yellow' && minErr > 0) {
+    WZ.propTried = true; WZ.phase = '필수 규칙을 모두 지킬 수 없어서, 바꾸면 해결되는 입력값을 찾고 있어요'; t0 = Date.now(); total = PH2;
+    const M2 = buildModel(ST.grid, 'propose', WZ.mode), S2 = LS.prepare(M2);
+    const rs = await batch(Array.from({ length: K }, (_, k) => ({ seed: 7777 + k * 7919 + base, strat: STRATS[0] })), PH2, S2);
+    const baseC = STRATS.map(s => best[s.name]).filter(Boolean).sort((a, b) => errs(a) - errs(b))[0];
+    let bp = null;
+    rs.filter(Boolean).forEach(r => { const c = evalProp(r, M2, evalGrid); if (c && (!bp || errs(c) < errs(bp) || (errs(c) === errs(bp) && c.inCh.length < bp.inCh.length))) bp = c; });
+    if (bp && bp.inCh.length && errs(bp) < minErr) {
+      const key = x => x.id + '|' + x.msg; const after = new Set(bp.V.issues.filter(x => x.sev === 'error').map(key));
+      bp.solved = baseC ? baseC.V.issues.filter(x => x.sev === 'error' && !after.has(key(x))).map(x => x.msg) : [];
+      bp.strat = { name: '입력값 변경안', desc: '' }; WZ.prop = bp;
+    }
+  }
   clearInterval(tick); WZ.running = false; WZ.phase = '';
   WZ.cands = STRATS.map(s => best[s.name]).filter(Boolean);
   WZ.cands.forEach((c, k) => { c.diffs = WZ.cands.filter((o, q) => q !== k).map(o => { let n = 0; o.grid.forEach((row, i) => row.forEach((v, d) => { if (v !== c.grid[i][d]) n++; })); return n; }).map(n => n + '칸').join(' / '); });
   WZ.step = 2; renderWiz();
 }
 
+// 입력값 변경안 평가: 원래 OFF였고 여전히 OFF인 칸은 원래 코드로 되돌려 봄 (필수 위반이 늘지 않을 때만)
+function evalProp(r, M2, evalGrid) {
+  const g0 = ST.grid.map((row, i) => row.map((c, d) => { const v = r.grid[i][d]; return v == null || v === '' ? c : v; }));
+  const isOffC = c => c && !['D', 'E', 'N', 'DZ', 'UE', 'CE'].includes(c);
+  // 원래 OFF였고 여전히 OFF인 칸은 원래 코드, 새로 채운 OFF는 코드를 다시 붙임
+  let g1 = g0.map((row, i) => row.map((v, d) => { const o = (M2.persons[i].soft || [])[d]; return o && isOffC(o) && isOffC(v) ? o : (ST.grid[i][d] === '' && isOffC(v) ? 'OFF' : v); }));
+  try { const Mc = buildModel(g1, 'empty'), rc = LS.solve(LS.prepare(Mc), { seed: 1, timeMs: 150 }); g1 = g1.map((row, i) => row.map((v, d) => v === 'OFF' && rc.grid[i][d] ? rc.grid[i][d] : v)); } catch (e) { g1 = g0; }
+  const e = c => c.V.issues.filter(x => x.sev === 'error').length;
+  const c0 = evalGrid(g0, r), c1 = evalGrid(g1, r); const c = e(c1) <= e(c0) ? c1 : c0;
+  const soft = (i, d) => (M2.persons[i].soft || [])[d];
+  c.inCh = c.changes.filter(([i, d]) => soft(i, d)).map(([i, d, v]) => ({ i, d, from: ST.grid[i][d], to: v }));
+  return c;
+}
+// 변경안 설명: 같은 주 안 OFF 옮기기 / 근무 종류만 / OFF를 다른 주로 / 코드만
+function propLines(p) {
+  const isW = c => ['D', 'E', 'N', 'DZ', 'UE', 'CE'].includes(c);
+  const M = ST.M, wk = d => M.days[d].week, nm = i => P()[i].name, dl = d => ST.raw.month + '/' + (d + 1);
+  const out = [], by = {};
+  p.inCh.forEach(x => { (by[x.i] = by[x.i] || []).push(x); });
+  Object.entries(by).forEach(([i, xs]) => {
+    i = +i; const offToW = xs.filter(x => !isW(x.from) && isW(x.to)), wToOff = xs.filter(x => isW(x.from) && !isW(x.to)), used = new Set();
+    offToW.forEach(a => { const pair = p.changes.filter(([pi, pd, v]) => pi === i && !isW(v) && (isW(ST.grid[i][pd]) || ST.grid[i][pd] === '') && !used.has(pd)); const same = pair.find(([, pd]) => wk(pd) === wk(a.d)) || pair[0];
+      if (same) { used.add(same[1]); out.push({ k: wk(same[1]) === wk(a.d) ? 1 : 3, t: `${nm(i)} ${dl(a.d)} ${a.from}→${a.to}, 대신 ${dl(same[1])} ${ST.grid[i][same[1]] || '빈 칸'}→${same[2]}`, why: wk(same[1]) === wk(a.d) ? '같은 주 안에서 OFF 날짜 옮김' : 'OFF를 근무로 바꾸고 다른 주에 OFF로 보충' }); }
+      else out.push({ k: 3, t: `${nm(i)} ${dl(a.d)} ${a.from}→${a.to}`, why: 'OFF를 근무로 바꿈 (OFF 1개 줄어듦)' }); });
+    wToOff.forEach(a => { if (!used.has(a.d)) out.push({ k: 2, t: `${nm(i)} ${dl(a.d)} ${a.from}→${a.to}`, why: '근무를 OFF로 바꿈' }); });
+    xs.filter(x => isW(x.from) && isW(x.to)).forEach(a => out.push({ k: 2, t: `${nm(i)} ${dl(a.d)} ${a.from}→${a.to}`, why: '근무 종류만 바꿈' }));
+    xs.filter(x => !isW(x.from) && !isW(x.to)).forEach(a => out.push({ k: 0, t: `${nm(i)} ${dl(a.d)} ${a.from}→${a.to}`, why: 'OFF 코드만 바꿈' }));
+  });
+  return out.sort((a, b) => a.k - b.k);
+}
+function applyProp() {
+  const c = WZ.prop; if (!c) return;
+  const n = setCells(c.changes, '입력값 변경안 (승인)');
+  c.inCh.forEach(x => ST.approved.set(x.i + ',' + x.d, x.from)); persist(); renderAll();
+  $('#wiz').classList.remove('on'); go('grid');
+  toast(`입력값 변경안을 넣었어요 (${n}칸, 입력값 ${c.inCh.length}칸 변경)`, '되돌리기', undo);
+}
 function applyCand(k) {
   const c = WZ.cands[k]; if (!c) return;
   const n = setCells(c.changes, `자동 생성 후보 ${'ABC'[k]}`);
@@ -3482,6 +3574,7 @@ function bind() {
     if (t.id === 'wBack') { WZ.step = 0; renderWiz(); return; }
     const wt = t.closest('#wTime button'); if (wt) { WZ.time = +wt.dataset.t; renderWiz(); return; }
     const ap = t.closest('[data-apply]'); if (ap) { applyCand(+ap.dataset.apply); return; }
+    if (t.closest('[data-applyprop]')) { applyProp(); return; }
     // 신청
     if (t.id === 'reqTpl') { downloadReqTemplate(); return; }
     if (t.id === 'fileDel') { closeFile(); return; }
