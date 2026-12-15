@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.9.1 (2026-12-15) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.10 (2026-12-15, 기준서 v1.3 반영) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -705,6 +705,8 @@ const Engine = (() => {
         yellow: p.yellow.slice(), fixed: p.cells.map(c => !isEmpty(c)),
         prevNrem: +p.prevNrem || 0,
         prevFcum: +p.prevFcum || 0, leaveTotal: +p.leaveTotal || 0,
+        sCarry: +p.sCarry || 0, // 전월에서 넘어온 S (기준서 v1.3 7장)
+        prevYellow: Array.from({ length: 7 }, (_, k) => !!(p.prevYellow || [])[k]),
       };
     });
     const M = { year: raw.year, month: raw.month, T: raw.T, days, prevDays, persons, cfg };
@@ -715,9 +717,9 @@ const Engine = (() => {
     // 말일이 일요일이 아니면 마지막 주는 다음 달로 이어짐 (A11: P·Q는 넣을 수 있는 만큼만, 나머지는 다음 달)
     if (weeks.length && days[days.length - 1].dow !== 0) weeks[weeks.length - 1].partialEnd = true;
     M.weeks = weeks;
-    // 균등화 대상: 수정 가능 + 노란 5일 연속 없는 사람 (A6: 당월만)
+    // 균등화 대상: 수정 가능 + 노란 5일 연속 없는 사람 (기준서 v1.3: 월 경계 포함)
     persons.forEach(p => {
-      let run = 0, mx = 0; p.yellow.forEach(y => { run = y ? run + 1 : 0; mx = Math.max(mx, run); });
+      let run = 0, mx = 0; p.prevYellow.concat(p.yellow).forEach((y, k) => { run = y ? run + 1 : 0; if (k >= 7) mx = Math.max(mx, run); });
       p.yellowRun = mx; const bo = (byName[p.name] || {}).balance; p.balanceSet = bo; p.balance = bo === false ? false : !p.locked && p.countStaff && (bo === true || mx < (cfg.limits?.balanceExcludeYellowRun || 5));
     });
     return M;
@@ -736,10 +738,12 @@ const Engine = (() => {
     c.total = c.Dx + c.E + c.N;
     c.Sgen = Math.floor((p.prevNrem + c.N) / 5);
     c.Nrem = (p.prevNrem + c.N) % 5;
+    // S: 쓸 수 있는 S = 전월에서 넘어온 S + 당월 발생. 못 쓴 S는 다음 달로 넘어감 (기준서 v1.3 7장)
+    c.Scarry = +p.sCarry || 0; c.Savail = c.Scarry + c.Sgen; c.Sleft = Math.max(0, c.Savail - c.S);
     // 기본 OFF 할당량: 주마다 P·Q (전월 분 제외) + G + S 발생 + 입력된 F/O/OH/행사
     let pq = 0; M.weeks.forEach(w => { if (w.partialEnd) return; const hasP = w.prev.some(i => codeAt(p, i) === 'P'); const hasQ = w.prev.some(i => codeAt(p, i) === 'Q'); pq += (hasP ? 0 : 1) + (hasQ ? 0 : 1); });
     c.pqQuota = pq;
-    c.baseQuota = pq + (p.noG ? 0 : 1) + c.Sgen;
+    c.baseQuota = pq + (p.noG ? 0 : 1); // S는 다음 달로 넘길 수 있어 할당량에서 뺌 (기준서 v1.3)
     return c;
   }
 
@@ -868,10 +872,11 @@ const Engine = (() => {
         const hw = M.days.filter(day => day.hol && isWork(p.cells[day.i])).length + M.prevDays.filter((pd, k) => holSet.has(pd.key) && isWork(p.prev[k])).length;
         if (ohDays.length > hw) add('H18', 'error', pi, ohDays[0], `${p.name} OH ${ohDays.length}개 > 공휴일 근무 ${hw}일`, ohDays.map(d => [pi, d]));
       }
-      if (!p.locked && st.empty === 0 && st.S !== st.Sgen) add('S00', 'warn', pi, null, `${p.name} S ${st.S}개 (발생 ${st.Sgen}개)`);
+      if (!p.locked && st.S > st.Savail) add('S00', 'warn', pi, null, `${p.name} S ${st.S}개 > 쓸 수 있는 S ${st.Savail}개 (넘어온 ${st.Scarry} + 발생 ${st.Sgen})`, p.cells.map((x, d) => x === 'S' && !p.fixed[d] ? [pi, d] : null).filter(Boolean));
       if (!p.locked) {
         // H14 3일 연속 OFF
-        let orun = 0, best = 0; p.cells.forEach(c => { orun = isOff(c) ? orun + 1 : 0; best = Math.max(best, orun); });
+        // 월 경계 포함 (기준서 v1.3): 전월 말에서 이어지는 OFF도 셈
+        let orun = 0, best = 0; for (let d = -7; d < T; d++) { orun = isOff(codeAt(p, d)) ? orun + 1 : 0; if (d >= 0) best = Math.max(best, orun); }
         if (best < (L.minLongOffDays || 3)) add('H14', 'error', pi, null, `${p.name} ${L.minLongOffDays || 3}일 연속 OFF 없음 (최대 ${best}일)`);
         // H15 D:E
         const de = st.Dx + st.E;
@@ -902,26 +907,6 @@ const Engine = (() => {
       const spread = Math.max(...tot) - Math.min(...tot), nspread = Math.max(...ns) - Math.min(...ns);
       if (spread > 1) add('S05', 'warn', null, null, `근무수 편차 ${spread} (${Math.min(...tot)}~${Math.max(...tot)})`);
       if (nspread > 2) add('S06', 'warn', null, null, `N 개수 편차 ${nspread} (${Math.min(...ns)}~${Math.max(...ns)})`);
-    }
-    // S07 개인 선호 (선호 메모 해석 결과로 검사)
-    if (typeof LS !== 'undefined' && LS.parsePref) {
-      const balI = P.map((p, i) => i).filter(i => P[i].balance), avgN = balI.length ? balI.reduce((a, i) => a + stats[i].N, 0) / balI.length : 0;
-      P.forEach((p, pi) => {
-        if (p.locked || !p.countStaff || !p.pref) return; const st = stats[pi]; if (st.empty) return;
-        const pf = LS.parsePref(p.pref), de = st.Dx + st.E, sh = de ? st.Dx / de : 0, nm = p.name;
-        const sel = c => p.cells.map((x, d) => x === c ? [pi, d] : null).filter(Boolean);
-        if (pf.Dpref && de && sh < 0.5) add('S07', 'warn', pi, null, `${nm} 데이 선호인데 D ${st.D} : E ${st.E}`, sel('E'));
-        if (pf.Epref && de && sh > 0.5) add('S07', 'warn', pi, null, `${nm} 이브닝 선호인데 D ${st.D} : E ${st.E}`, sel('D'));
-        if (pf.Davoid && de && sh > 0.5) add('S07', 'warn', pi, null, `${nm} D 지양인데 D ${st.D} : E ${st.E}`, sel('D'));
-        if (pf.Eavoid && de && sh < 0.5) add('S07', 'warn', pi, null, `${nm} E 지양인데 D ${st.D} : E ${st.E}`, sel('E'));
-        if (pf.Navoid && st.N > Math.max(2, Math.floor(avgN))) add('S07', 'warn', pi, null, `${nm} N 지양인데 N ${st.N}개 (평균 ${avgN.toFixed(1)})`, sel('N'));
-        if (pf.Npref && st.N < Math.floor(avgN)) add('S07', 'warn', pi, null, `${nm} N 선호인데 N ${st.N}개 (평균 ${avgN.toFixed(1)})`);
-        if (pf.lessN && st.N > Math.floor(avgN)) add('S07', 'warn', pi, null, `${nm} 선호 근무에 N 없음인데 N ${st.N}개`, sel('N'));
-        if (pf.noEN) for (let d = 0; d + 1 < T; d++) if (p.cells[d] === 'E' && p.cells[d + 1] === 'N') add('S07', 'warn', pi, d + 1, `${nm} ${dd(M, d)} E→N (선호: 피함)`, [[pi, d], [pi, d + 1]]);
-        if (pf.Drun4) { let r = 0; for (let d = -4; d < T; d++) { r = isDayLike(codeAt(p, d)) ? r + 1 : 0; if (r === 5 && d >= 0) add('S07', 'warn', pi, d, `${nm} D 5연속 (선호: 4개까지)`, [[pi, d]]); } }
-        if (pf.weekendOff) { const we = M.days.filter(x => x.dow === 0 || x.dow === 6), w = we.filter(x => isShift(p.cells[x.i])).length; if (we.length && w > we.length / 2) add('S07', 'warn', pi, null, `${nm} 주말 휴무 선호인데 주말 근무 ${w}/${we.length}일`, we.filter(x => isShift(p.cells[x.i])).map(x => [pi, x.i])); }
-        if (pf.long) { let run = 0, longs = 0; p.cells.forEach(c => { if (!isEmpty(c) && !isWork(c)) run++; else { if (run >= 3) longs++; run = 0; } }); if (run >= 3) longs++; if (longs < 2) add('S07', 'warn', pi, null, `${nm} 길게 쉬기 선호인데 3일 이상 OFF ${longs}번`); }
-      });
     }
     // 사용자 규칙 (C01…)
     const expandCR = list => (list || []).flatMap(r => r.type === 'memo' ? (r.parsed || []).map(x => Object.assign({}, x, { id: r.id, lv: r.lv || 'soft', weight: r.weight || 5, off: r.off })) : [r]);
@@ -971,19 +956,20 @@ const LS = (() => {
   function prepare(M) {
     const cfg = M.cfg, L = cfg.limits || {}, W = Object.assign({ work4: 3, work5: 10, blockShape: 2, split2: 5, handover: 8, workSpread: 10, nightSpread: 5, pref: 2 }, cfg.weights || {});
     const RLV = cfg.ruleLevels || {};
-    const SW = { S01: ['work4', 'work5'], S02: ['blockShape'], S03: ['split2'], S04: ['handover'], S05: ['workSpread'], S06: ['nightSpread'], S07: ['pref'] };
+    const SW = { S01: ['work4', 'work5'], S02: ['blockShape'], S03: ['split2'], S04: ['handover'], S05: ['workSpread'], S06: ['nightSpread'] };
     Object.entries(SW).forEach(([id, ks]) => ks.forEach(k => { if (RLV[id] === 'off') W[k] = 0; else if (RLV[id] === 'hard') W[k] = Math.max(W[k] * 10, 60); }));
     const HL = {}; ['H04', 'H05', 'H06', 'H07', 'H08', 'H09', 'H10', 'H11', 'H12', 'H13', 'H14', 'H15'].forEach(id => { HL[id] = RLV[id] === 'off' ? 0 : RLV[id] === 'soft' ? 30 : -1; });
     const T = M.T;
     const persons = M.persons.map(p => {
-      const pf = parsePref(p.pref);
+      const pf = {}; // 개인 선호 문구는 메모용, 생성에 반영 안 함 (기준서 v1.3)
+      let offTail = 0; for (let k = 6; k >= 0; k--) { const c = String(p.prev[k] || '').trim(); if (c && C2T(c) === TO) offTail++; else break; }
       return {
         name: p.name, A: p.group === 'A', mod: !p.locked && p.countStaff, staff: p.countStaff, noG: p.noG,
         shiftMask: [p.shifts.includes('D'), p.shifts.includes('E'), p.shifts.includes('N')],
         fixed: p.cells.map((c, d) => (p.locked || p.fixed[d]) ? 1 : 0),
         offOnly: p.cells.map((c, d) => (!p.locked && p.fixed[d] && c === 'OFF') ? 1 : 0),
         fcode: p.cells.slice(), prevCode: p.prev.slice(),
-        prevNrem: p.prevNrem, balance: p.balance, pf,
+        prevNrem: p.prevNrem, sCarry: p.sCarry || 0, offTail, balance: p.balance, pf,
         // H17: 잔여 연차(연가계 − 전월 F누계 − 입력 F). 0 이하이면 추가 OFF를 F 대신 O로. 연가계를 모르면 null
         leftF: p.leaveTotal > 0 ? p.leaveTotal - p.prevFcum - p.cells.filter((c, d) => p.fixed[d] && c === 'F').length : null,
       };
@@ -1132,8 +1118,8 @@ const LS = (() => {
       if (nN > S.L.maxN) c += H09 * (nN - S.L.maxN);
       // H15
       if (p.shiftMask[0] && p.shiftMask[1]) { const tot = nD + nE, mx = Math.max(nD, nE), ex = mx - S.L.ratio * tot; if (ex > 1e-9) c += H15 * Math.ceil(ex); }
-      // H14 3연오프 (당월)
-      let orun = 0, longs = 0, best = 0;
+      // H14 3연오프 (월 경계 포함: 전월 말 OFF에서 이어짐)
+      let orun = p.offTail, longs = 0, best = 0;
       for (let d = 0; d < T; d++) { if (ty[d] === TO) { orun++; if (orun === S.L.longOff) longs++; if (orun > best) best = orun; } else orun = 0; }
       if (best < S.L.longOff) c += H14;
       if (pf.long && longs < 2) c += Wt.pref * 2;
@@ -1192,8 +1178,8 @@ const LS = (() => {
       rest.sort((x, y) => (S.days[y].holF ? 1 : 0) - (S.days[x].holF ? 1 : 0));
       let k = 0;
       if (!p.noG && fx.G === 0) { if (k < rest.length) setCode(rest[k++], 'G'); else c += H12; }
-      const sg = Math.floor((p.prevNrem + nN) / 5) - fx.S;
-      for (let j = 0; j < sg; j++) { if (k < rest.length) setCode(rest[k++], 'S'); else c += HARD; }
+      const sg = p.sCarry + Math.floor((p.prevNrem + nN) / 5) - fx.S; // 넘어온 S + 발생 S. 못 쓰면 다음 달로 (벌점만)
+      for (let j = 0; j < sg; j++) { if (k < rest.length) setCode(rest[k++], 'S'); else c += 12; }
       let lf = p.leftF; // H17: 잔여 연차가 0 이하이면 F 대신 O
       for (; k < rest.length; k++) { const d = rest[k]; if (lf != null && lf <= 0) { setCode(d, 'O'); continue; } if (S.days[d].holF) { c += 3; setCode(d, 'S'); } else { setCode(d, 'F'); if (lf != null) lf--; } }
       return c;
@@ -1346,8 +1332,11 @@ const XlsxIO = (() => {
       const fg = pf.getElementsByTagName('fgColor')[0]; if (!fg) return null;
       return fg.getAttribute('rgb') || ('theme' + fg.getAttribute('theme') + (fg.getAttribute('tint') ? 't' + fg.getAttribute('tint') : ''));
     });
-    const xfs = [...st.getElementsByTagName('cellXfs')[0].getElementsByTagName('xf')].map(x => ({ fill: fills[+x.getAttribute('fillId')] }));
-    return { sheets, ss, xfs };
+    // 테마 색 (노란색 판별용). 엑셀 테마 번호: 0 lt1, 1 dk1, 2 lt2, 3 dk2, 4~9 accent1~6
+    const thx = z['xl/theme/theme1.xml'] ? td.decode(z['xl/theme/theme1.xml']) : '';
+    const theme = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].map(n => { const m = thx.match(new RegExp('<a:' + n + '>[\\s\\S]*?(?:srgbClr val="([0-9A-Fa-f]{6})"|lastClr="([0-9A-Fa-f]{6})")')); return m ? (m[1] || m[2]).toUpperCase() : null; });
+    const xfs = [...st.getElementsByTagName('cellXfs')[0].getElementsByTagName('xf')].map(x => { const fill = fills[+x.getAttribute('fillId')]; return { fill, yellow: isYellowFill(fill, theme) }; });
+    return { sheets, ss, xfs, theme };
   }
   function parseSheet(z, book, path, maxRow = 60, maxCol = 70) {
     const d = X(z, path); const cells = {};
@@ -1358,12 +1347,26 @@ const XlsxIO = (() => {
         const t = c.getAttribute('t'), s = +(c.getAttribute('s') || 0);
         const v = c.getElementsByTagName('v')[0], f = c.getElementsByTagName('f')[0], is = c.getElementsByTagName('is')[0];
         let val = v ? v.textContent : (is ? is.textContent : null); if (t === 's' && val != null) val = book.ss[+val];
-        cells[ref] = { v: val, f: f ? (f.textContent || '') : null, s, fill: book.xfs[s]?.fill };
+        cells[ref] = { v: val, f: f ? (f.textContent || '') : null, s, fill: book.xfs[s]?.fill, yellow: !!book.xfs[s]?.yellow };
       }
     }
     return { cells };
   }
   const YELLOW = ['FFFFFF99', 'FFFFFF00'];
+  // 노란색이면 모두 신청 근무 (기준서 v1.3): FFFF99·FFFF00 외에 연노랑·금색 계열, 테마 노랑도 포함
+  function fillRGB(fill, theme) {
+    if (!fill) return null;
+    let m = /^(?:[0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})$/.exec(fill); if (m) return m[1].toUpperCase();
+    m = /^theme(\d+)(?:t(-?[\d.]+))?$/.exec(fill); if (!m || !theme || !theme[+m[1]]) return null;
+    const base = theme[+m[1]], t = m[2] ? +m[2] : 0;
+    return [0, 2, 4].map(i => { let c = parseInt(base.slice(i, i + 2), 16); c = t < 0 ? c * (1 + t) : c + (255 - c) * t; return Math.round(c).toString(16).padStart(2, '0'); }).join('').toUpperCase();
+  }
+  function isYellowFill(fill, theme) {
+    if (fill && YELLOW.includes(fill)) return true;
+    const h = fillRGB(fill, theme); if (!h) return false;
+    const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+    return r >= 0xE6 && g >= 0xD2 && Math.abs(r - g) <= 0x30 && b <= 0xD0 && r - b >= 0x28;
+  }
   // 한 달 시트를 엔진 입력(raw)으로
   function readMonth(z, book, sheetName, opts = {}) {
     const sh = book.sheets.find(s => s.name === sheetName); if (!sh) throw new Error('시트 없음: ' + sheetName);
@@ -1381,11 +1384,12 @@ const XlsxIO = (() => {
     const firstRow = opts.firstRow || 8, lastRow = opts.lastRow || rangeB;
     let yellowStyle = null;
     Object.entries(cells).forEach(([ref, x]) => { if (yellowStyle == null && x.fill === 'FFFFFF99') { const m = ref.match(/([A-Z]+)(\d+)/); const c = colNum(m[1]), r = +m[2]; if (r >= firstRow && r <= lastRow && c >= 12) yellowStyle = x.s; } });
+    if (yellowStyle == null) Object.entries(cells).forEach(([ref, x]) => { if (yellowStyle == null && x.yellow) { const m = ref.match(/([A-Z]+)(\d+)/); const c = colNum(m[1]), r = +m[2]; if (r >= firstRow && r <= lastRow && c >= 12) yellowStyle = x.s; } });
     for (let r = firstRow; r <= lastRow; r++) {
       const name = (g(4, r)?.v || '').trim(); if (!name) continue;
       const prev = [], cellsM = [], yellow = [];
       for (let c = 5; c <= 11; c++) prev.push((g(c, r)?.v ?? '').toString().trim());
-      for (let i = 0; i < T; i++) { const x = g(12 + i, r); cellsM.push((x?.v ?? '').toString().trim()); yellow.push(!!x && YELLOW.includes(x.fill)); }
+      for (let i = 0; i < T; i++) { const x = g(12 + i, r); cellsM.push((x?.v ?? '').toString().trim()); yellow.push(!!x && !!x.yellow); }
       persons.push({ row: r, inRange: r >= rangeA && r <= rangeB, styles: Array.from({ length: T }, (_, i) => g(12 + i, r)?.s ?? null), name, memo: (g(2, r)?.v || '').trim(), prev, cells: cellsM, yellow, prevNrem: +(g(statCol + 11, r)?.v || 0), prevFcum: +(g(statCol + 13, r)?.v || 0), leaveTotal: +(g(statCol + 15, r)?.v || 0) });
     }
     // 5행 교육 메모, 행사 색 칸
@@ -1428,6 +1432,46 @@ const XlsxIO = (() => {
     if (/<calcPr[^>]*fullCalcOnLoad/.test(wb)) { } else if (/<calcPr/.test(wb)) wb = wb.replace(/<calcPr/, '<calcPr fullCalcOnLoad="1"'); else wb = wb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
     out['xl/workbook.xml'] = te.encode(wb);
     return out;
+  }
+
+  // A그룹 N 인원 집계 행(일별 D/E/N 집계 바로 아래, 보통 33행) 수식을 A그룹 행 전체로 (기준서 v1.3 10장)
+  function fixGroupNRowZ(z, book, sheetName, aRows) {
+    const sh = book.sheets.find(s => s.name === sheetName); if (!sh || !aRows || !aRows.length) return { z, changed: 0 };
+    let raw; try { raw = readMonth(z, book, sheetName); } catch (e) { return { z, changed: 0 }; }
+    if (!raw.cntRow) return { z, changed: 0 };
+    const row = raw.cntRow + 3;
+    let xml = td.decode(z[sh.path]);
+    const rm = xml.match(new RegExp('<row r="' + row + '"[^>]*?(/>|>[\\s\\S]*?</row>)'));
+    if (!rm || !/COUNTIF\([^)]*"N"\)/.test(rm[0])) return { z, changed: 0 }; // A그룹 N 집계 행이 아니면 그대로
+    const rows = [...new Set(aRows)].sort((a, b) => a - b);
+    const contig = rows[rows.length - 1] - rows[0] + 1 === rows.length;
+    const fOf = col => contig ? `COUNTIF(${col}${rows[0]}:${col}${rows[rows.length - 1]},"N")` : rows.map(r => `COUNTIF(${col}${r},"N")`).join('+');
+    let rowXml = rm[0]; if (rowXml.endsWith('/>')) rowXml = rowXml.slice(0, -2) + '></row>';
+    let changed = 0;
+    const lastCol = 12 + raw.T - 1;
+    for (let c = 5; c <= lastCol; c++) {
+      const ref = colName(c) + row, f = fOf(colName(c));
+      const m = rowXml.match(new RegExp('<c r="' + ref + '"([^>]*?)(/>|>[\\s\\S]*?</c>)'));
+      if (m) {
+        const cur = (m[2].match(/<f[^>]*>([^<]*)<\/f>/) || [])[1];
+        if (cur === f && !/t="shared"/.test(m[2])) continue;
+        const sA = (m[1].match(/ s="\d+"/) || [''])[0];
+        rowXml = rowXml.slice(0, m.index) + `<c r="${ref}"${sA}><f>${f}</f></c>` + rowXml.slice(m.index + m[0].length);
+      } else {
+        const cellRe = /<c r="([A-Z]+)\d+"/g; let mm, at = rowXml.lastIndexOf('</row>');
+        while ((mm = cellRe.exec(rowXml))) { if (colNum(mm[1]) > c) { at = mm.index; break; } }
+        rowXml = rowXml.slice(0, at) + `<c r="${ref}"><f>${f}</f></c>` + rowXml.slice(at);
+      }
+      changed++;
+    }
+    if (!changed) return { z, changed: 0 };
+    xml = xml.slice(0, rm.index) + rowXml + xml.slice(rm.index + rm[0].length);
+    const out = { ...z, __order: z.__order.slice() };
+    out[sh.path] = te.encode(xml);
+    let wb = td.decode(z['xl/workbook.xml']);
+    if (!/<calcPr[^>]*fullCalcOnLoad/.test(wb)) wb = /<calcPr/.test(wb) ? wb.replace(/<calcPr/, '<calcPr fullCalcOnLoad="1"') : wb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
+    out['xl/workbook.xml'] = te.encode(wb);
+    return { z: out, changed, row, range: contig ? rows[0] + '~' + rows[rows.length - 1] : rows.join(',') };
   }
 
   // ---------- 수식 참조 바꾸기 ----------
@@ -1609,10 +1653,10 @@ const XlsxIO = (() => {
     res = res.replace(/<dimension ref="([^"]+)"/, (m, r) => '<dimension ref="' + shRange(r) + '"');
     return res;
   }
-  return { unzip, zip, parseBook, parseSheet, readMonth, writeCells, writeCellsZ, buildNextSheetXml, insertRowsXml, addSheetZ, makeXlsx, mapRefs, copyRef, insRef, colName, colNum, YELLOW, decode: b => td.decode(b) };
+  return { unzip, zip, parseBook, parseSheet, readMonth, writeCells, writeCellsZ, fixGroupNRowZ, isYellowFill, buildNextSheetXml, insertRowsXml, addSheetZ, makeXlsx, mapRefs, copyRef, insRef, colName, colNum, YELLOW, decode: b => td.decode(b) };
 })();
 </script>
-<script>const DEFAULT_CFG = {"_설명":"근무표 메이커 기본 설정. 병동 정보 없이 시작하며, 각자 기준서(.docx)나 설정 JSON을 올리거나 규칙·인력을 직접 넣는다.","version":"2026-12-15a","ward":"","holidays":["2026-12-25","2027-01-01","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-03-01","2027-05-01","2027-05-03","2027-05-05","2027-05-13","2027-06-06","2027-07-17","2027-07-19","2027-08-15","2027-08-16","2027-09-14","2027-09-15","2027-09-16","2027-10-03","2027-10-04","2027-10-09","2027-10-11","2027-12-25","2027-12-27"],"holidayStaffing":"minimum","staffing":null,"staff":[],"avoidHandover":[],"customRules":[],"limits":{"maxConsecutiveWork":5,"offAfter5Work":2,"nightBlock":2,"nightBlockFriSatSun":3,"offAfterNight":2,"maxNightPerMonth":7,"maxDERatio":0.7,"minLongOffDays":3,"balanceExcludeYellowRun":5},"offPriority":["P","Q","G","S","F"],"extraOffPriority":["P","Q","G","S","F"],"weights":{"work4":3,"work5":10,"blockShape":2,"split2":5,"handover":8,"workSpread":10,"nightSpread":5,"pref":2},"assumptions":{},"engine":{"type":"local-search (simulated annealing)","note":"HiGHS(정수계획)는 브라우저에서 2월 규모를 90초 안에 못 풀어 제외. 같은 날 두 사람 근무 맞바꾸기로 일별 인원을 항상 정확히 유지하며 탐색. 결과는 별도 검증기로 다시 확인.","file":"근무표메이커_v0.3.html"},"holidaysVer":"2027-full","_공휴일출처":"2027년 관공서 공휴일(우주항공청 월력요항 기준, 대체공휴일·노동절 포함). 병원 휴무 기준과 다르면 규칙·설정 화면에서 지우세요.","noGuide":true};</script>
+<script>const DEFAULT_CFG = {"_설명":"근무표 메이커 기본 설정. 병동 정보 없이 시작하며, 각자 기준서(.docx)나 설정 JSON을 올리거나 규칙·인력을 직접 넣는다.","version":"2026-12-15b","ward":"","holidays":["2026-12-25","2027-01-01","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-03-01","2027-05-01","2027-05-03","2027-05-05","2027-05-13","2027-06-06","2027-07-17","2027-07-19","2027-08-15","2027-08-16","2027-09-14","2027-09-15","2027-09-16","2027-10-03","2027-10-04","2027-10-09","2027-10-11","2027-12-25","2027-12-27"],"holidayStaffing":"minimum","staffing":null,"staff":[],"avoidHandover":[],"customRules":[],"limits":{"maxConsecutiveWork":5,"offAfter5Work":2,"nightBlock":2,"nightBlockFriSatSun":3,"offAfterNight":2,"maxNightPerMonth":7,"maxDERatio":0.7,"minLongOffDays":3,"balanceExcludeYellowRun":5},"offPriority":["P","Q","G","S","F"],"extraOffPriority":["P","Q","G","S","F"],"weights":{"work4":3,"work5":10,"blockShape":2,"split2":5,"handover":8,"workSpread":10,"nightSpread":5},"assumptions":{},"engine":{"type":"local-search (simulated annealing)","note":"HiGHS(정수계획)는 브라우저에서 2월 규모를 90초 안에 못 풀어 제외. 같은 날 두 사람 근무 맞바꾸기로 일별 인원을 항상 정확히 유지하며 탐색. 결과는 별도 검증기로 다시 확인.","file":"근무표메이커_v0.3.html"},"holidaysVer":"2027-full","_공휴일출처":"2027년 관공서 공휴일(우주항공청 월력요항 기준, 대체공휴일·노동절 포함). 병원 휴무 기준과 다르면 규칙·설정 화면에서 지우세요.","noGuide":true};</script>
 <script>/* ================= 근무표 메이커 앱 ================= */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1631,26 +1675,25 @@ const RULE_INFO = {
   H11: ['필수', '주휴 P·Q', '주(월~일)마다 P·Q 각 1개, P가 Q보다 앞'],
   H12: ['필수', 'G 월 1개', 'G 없음으로 정한 사람은 0개'],
   H13: ['필수', '공휴일 F 금지', '일요일이 아닌 공휴일에 연차 불가'],
-  H14: ['필수', '연속 OFF 월 1회', '수정 가능한 사람은 OFF가 (오른쪽 값)일 이상 이어지는 구간을 월 1회 이상'],
+  H14: ['필수', '연속 OFF 월 1회', '수정 가능한 사람은 OFF가 (오른쪽 값)일 이상 이어지는 구간을 월 1회 이상 (전월 말에서 이어지는 OFF 포함)'],
   H15: ['필수', 'D:E 비율', 'D와 E 중 많은 쪽이 (D+E)의 (오른쪽 값)% 이하'],
-  H16: ['필수', 'OFF 개수', 'P·Q·G·발생 S를 줄 수 있을 만큼 OFF 확보'],
+  H16: ['필수', 'OFF 개수', 'P·Q·G를 줄 수 있을 만큼 OFF 확보 (S는 다음 달로 넘길 수 있어 뺌)'],
   H17: ['필수', 'O 사용 조건', 'O(공휴일 오프)는 파트장만. 일반 간호사는 잔여 연차가 0 이하일 때만 (생성기는 이때 F 대신 O)'],
   H18: ['필수', 'OH 사용 조건', 'OH(공휴일 대체 오프)는 공휴일 근무자만, 공휴일 근무 수 이하 (자동 생성 안 함)'],
-  S00: ['권장', 'S 발생 수와 사용 수', 'S는 (전월 N 잔여 + 당월 N) ÷ 5 만큼 사용'],
+  S00: ['권장', 'S 사용 수', 'S는 쓸 수 있는 수(전월에서 넘어온 S + 당월 발생) 이하. 못 쓴 S는 다음 달로 넘어감'],
   S01: ['권장', '연속 근무 최소화', '4일 연속은 불가피할 때만, 5일은 최후 수단'],
   S02: ['권장', 'D 먼저 E 나중', '근무 블록은 D→E 순서 (E→D 금지로 자동 충족)'],
   S03: ['권장', '2일 블록 쪼개기 금지', 'OFF 사이 2일 근무는 D D 또는 E E'],
   S04: ['권장', '인계 회피', '인계 피하기로 정한 두 사람 사이 인계(D→E, E→N, N→다음날 D) 최소화'],
   S05: ['권장', '근무수 균등', '균등화 대상끼리 근무수 차이 1 이하'],
   S06: ['권장', 'N 개수 균등', '균등화 대상끼리 N 차이 2 이하'],
-  S07: ['권장', '개인 선호', '인력 화면의 선호 메모 반영'],
 };
-const WEIGHT_INFO = [['work4', '4일 연속 근무 (회당)'], ['work5', '5일 연속 근무 (회당)'], ['split2', '2일 블록 D→E (건당)'], ['handover', '인계 회피 (회당)'], ['workSpread', '근무수 편차 초과 (1개당)'], ['nightSpread', 'N 편차 초과 (1개당)'], ['pref', '개인 선호 (건당)']];
+const WEIGHT_INFO = [['work4', '4일 연속 근무 (회당)'], ['work5', '5일 연속 근무 (회당)'], ['split2', '2일 블록 D→E (건당)'], ['handover', '인계 회피 (회당)'], ['workSpread', '근무수 편차 초과 (1개당)'], ['nightSpread', 'N 편차 초과 (1개당)']];
 const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', '주휴'], ['Q', '주휴'], ['G', '생휴'], ['S', '슬립'], ['F', '연차'], ['O', '공휴일'], ['OH', '대체'], ['UE', '노조공가'], ['CE', '보수교육'], ['OFF', '코드 자동'], ['', '지우기']];
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.9.1';
+const MAKER_VER = 'v0.10';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1909,9 +1952,28 @@ function sheetStat(r, grid) {
 }
 
 const stateKey = () => 'state:' + ST.file.name + ':' + ST.sheet;
+// 앞 달 시트 이름 (YYYY.MM)
+function prevMonthName(name) { const m = /^(\d{4})\.(\d{1,2})$/.exec(name || ''); if (!m) return null; let y = +m[1], mo = +m[2] - 1; if (mo < 1) { mo = 12; y--; } return y + '.' + String(mo).padStart(2, '0'); }
+function rawForPrev(name) { if (ST.virt && ST.virt[name]) { const r = JSON.parse(JSON.stringify(ST.virt[name])); r.start = new Date(ST.virt[name].start); return r; } if ((ST.sheets || []).includes(name)) return XlsxIO.readMonth(ST.z, ST.book, name); return null; }
+// 이 달로 넘어온 S (엑셀 이름별): 앞 달 시트를 거슬러 올라가며 (넘어온 S + 발생 S − 쓴 S). 앞 달 시트가 없거나 빈 칸이 있으면 0 (기준서 v1.3 7장)
+function sCarryIn(name, depth = 0) {
+  const pn = prevMonthName(name); if (!pn || depth > 24) return {};
+  let pr = null; try { pr = rawForPrev(pn); } catch (e) { return {}; } if (!pr) return {};
+  const cin = sCarryIn(pn, depth + 1), out = {};
+  pr.persons.forEach(p => { const nm = p.name.trim(); if (p.cells.some(c => !String(c ?? '').trim())) { out[nm] = 0; return; } const N = p.cells.filter(c => c === 'N').length, S = p.cells.filter(c => c === 'S').length; out[nm] = Math.max(0, (cin[nm] || 0) + Math.floor(((+p.prevNrem || 0) + N) / 5) - S); });
+  return out;
+}
+// 넘어온 S, 앞 달 마지막 7일 노란 칸 (노란 5연속 월 경계 판단용)
+function attachPrevInfo(raw, name) {
+  let pr = null; const pn = prevMonthName(name); try { pr = pn ? rawForPrev(pn) : null; } catch (e) { }
+  const cin = sCarryIn(name), py = {};
+  if (pr) pr.persons.forEach(p => { py[p.name.trim()] = (p.yellow || []).slice(-7); });
+  raw.persons.forEach(p => { const nm = (p.xname || p.name).trim(); p.sCarry = cin[nm] || 0; if (py[nm] && py[nm].length === 7) p.prevYellow = py[nm]; });
+}
 async function openSheet(name) {
   const raw = ST.virt[name] ? JSON.parse(JSON.stringify(ST.virt[name])) : XlsxIO.readMonth(ST.z, ST.book, name);
   if (ST.virt[name]) { raw.start = new Date(ST.virt[name].start); raw.sheet = name; }
+  attachPrevInfo(raw, name);
   // 인력 화면에서 바꾼 이름 적용 (엑셀 이름은 xname 에 보관)
   raw.persons.forEach(p => { const s = staffCfg(p.name); if (s && s.name.trim() !== p.name.trim()) { p.xname = p.xname || p.name; p.name = s.name.trim(); } });
   Object.assign(ST, { sheet: name, raw, sel: null, hist: [], locks: new Set(), reqList: [], pcD: null, allow: new Set(), focus: null });
@@ -2647,7 +2709,7 @@ function applyReqRows() {
 
 /* ---------- 인력 ---------- */
 const PREF_LABEL = { Dpref: 'D 많이', Davoid: 'D 적게', long: '긴 휴무', short: '짧은 연속', Drun4: 'D 최대 4연속', noN3: 'N3 피함', noEN: 'E→N 피함', weekendOff: '주말 휴무', lessN: 'N 적게', lessE: 'E 적게', lessD: 'D 적게', Epref: 'E 많이', Eavoid: 'E 적게', Npref: 'N 많이', Navoid: 'N 적게' };
-const prefText = s => { const pf = LS.parsePref(s || ''); const t = Object.keys(pf).map(k => PREF_LABEL[k]).filter(Boolean).join(', '); return s && s.trim() ? (t ? '해석: ' + t : '해석 못 함 (생성에 반영 안 됨)') : ''; };
+const prefText = s => { const pf = LS.parsePref(s || ''); const t = Object.keys(pf).map(k => PREF_LABEL[k]).filter(Boolean).join(', '); return s && s.trim() ? '메모용 (생성에 반영 안 함)' : ''; };
 function renderStaff() {
   if (!ST.raw) { $('#staffTbl').innerHTML = '<tr><td class="empty">엑셀 파일을 먼저 열어 주세요.</td></tr>'; $('#staffGone').innerHTML = ''; return; }
   const live = P().map((p, i) => i).filter(i => !isRemoved(i));
@@ -2748,7 +2810,7 @@ function onStaffChange(e) {
 }
 
 /* ---------- 규칙·설정 ---------- */
-const RULE_GROUPS = [['고정값', ['H01', 'H02']], ['인원', ['H03', 'H04']], ['나이트', ['H05', 'H06', 'H08', 'H09']], ['근무 순서', ['H07', 'H10', 'S01', 'S02', 'S03']], ['오프', ['H11', 'H12', 'H13', 'H14', 'H16', 'H17', 'H18', 'S00']], ['공정성', ['H15', 'S05', 'S06']], ['선호', ['S07']]];
+const RULE_GROUPS = [['고정값', ['H01', 'H02']], ['인원', ['H03', 'H04']], ['나이트', ['H05', 'H06', 'H08', 'H09']], ['근무 순서', ['H07', 'H10', 'S01', 'S02', 'S03']], ['오프', ['H11', 'H12', 'H13', 'H14', 'H16', 'H17', 'H18', 'S00']], ['공정성', ['H15', 'S05', 'S06']]];
 const ALWAYS = ['H01', 'H02', 'H03'];
 const RULE_PARAM = { H09: ['maxNightPerMonth', '개', 1], H10: ['maxConsecutiveWork', '일', 1], H14: ['minLongOffDays', '일', 1], H15: ['maxDERatio', '%', 100] };
 const LV_NAME = { hard: '필수', soft: '권장', off: '끔' };
@@ -3017,12 +3079,12 @@ function renderStats() {
   const cnt = id => V.issues.filter(x => x.id === id).length;
   $('#kpis').innerHTML = [['필수 위반', V.summary.error, V.summary.error ? 'var(--err)' : 'var(--ok)'], ['근무수 범위 (균등화 대상)', b.w], ['N 개수 범위', b.n], ['4·5일 연속 근무', cnt('S01') + '회'], ['인계' + ((CFG.avoidHandover || []).length ? ' (' + CFG.avoidHandover.map(h => h.from + '→' + h.to).join(', ') + ')' : ''), cnt('S04') + '회'], ['2일 블록 D→E', cnt('S03') + '건'], ['입력값 예외', V.summary.input || 0], ['경고 합계', V.summary.warn || 0]]
     .map(([n, v, c]) => `<div class="card kpi"><div class="lbl">${n}</div><div class="v" style="${c ? 'color:' + c : ''}">${v}</div></div>`).join('');
-  $('#statTbl').innerHTML = `<thead><tr><th>이름</th><th>D</th><th>E</th><th>N</th><th>계</th><th>OFF</th><th>D:E</th><th>P</th><th>Q</th><th>G</th><th>S (발생)</th><th>F</th><th>당월 N 잔여</th><th>잔여 연차</th><th>4·5연속</th><th>균등화</th></tr></thead><tbody>` +
+  $('#statTbl').innerHTML = `<thead><tr><th>이름</th><th>D</th><th>E</th><th>N</th><th>계</th><th>OFF</th><th>D:E</th><th>P</th><th>Q</th><th>G</th><th title="괄호: 쓸 수 있는 S (전월에서 넘어온 S + 당월 발생)">S (쓸 수 있음)</th><th>F</th><th>당월 N 잔여</th><th>잔여 연차</th><th>4·5연속</th><th>균등화</th></tr></thead><tbody>` +
     P().map((p, i) => {
       const s = V.stats[i], mp = M.persons[i], de = s.D + s.E;
       const runs = V.issues.filter(x => x.id === 'S01' && x.p === i).length;
       const leave = p.leaveTotal ? p.leaveTotal - (p.prevFcum + s.F) : '-';
-      return `<tr><td><b>${esc(p.name)}</b></td><td>${s.D}</td><td>${s.E}</td><td>${s.N}</td><td><b>${s.total}</b></td><td>${s.off}</td><td>${de ? Math.round(s.D / de * 100) + ':' + Math.round(s.E / de * 100) : '-'}</td><td>${s.P}</td><td>${s.Q}</td><td>${s.G}</td><td>${s.S} (${s.Sgen})</td><td>${s.F}</td><td>${s.Nrem}</td><td>${leave}</td><td>${runs || ''}</td><td class="faint">${mp.balance ? '대상' : '제외'}</td></tr>`;
+      return `<tr><td><b>${esc(p.name)}</b></td><td>${s.D}</td><td>${s.E}</td><td>${s.N}</td><td><b>${s.total}</b></td><td>${s.off}</td><td>${de ? Math.round(s.D / de * 100) + ':' + Math.round(s.E / de * 100) : '-'}</td><td>${s.P}</td><td>${s.Q}</td><td>${s.G}</td><td>${s.S} (${s.Savail})${s.Sleft ? `<div class="faint" style="font-size:11px">${s.Sleft}개 다음 달로</div>` : ''}</td><td>${s.F}</td><td>${s.Nrem}</td><td>${leave}</td><td>${runs || ''}</td><td class="faint">${mp.balance ? '대상' : '제외'}</td></tr>`;
     }).join('') + '</tbody>';
 }
 /* ---------- 기준서 내보내기·올리기 ---------- */
@@ -3181,7 +3243,7 @@ async function exportXlsx() {
       if (nm === ST.sheet && ST.V.summary.error && !confirm(`${monthLabel(nm)}에 필수 규칙 오류가 ${ST.V.summary.error}건 남아 있어요. 그래도 내보낼까요?`)) return;
       const bsh = book.sheets.find(s => s.name === v.base); if (!bsh) throw new Error(v.base + ' 시트를 찾을 수 없어요');
       const braw = XlsxIO.readMonth(z, book, v.base);
-      const ys = new Set(book.xfs.map((x, k) => XlsxIO.YELLOW.includes(x.fill) ? k : -1).filter(k => k >= 0));
+      const ys = new Set(book.xfs.map((x, k) => x.yellow ? k : -1).filter(k => k >= 0));
       const ins = v.insert && v.insert.count ? v.insert : null;
       const isIns = r => ins && r > ins.after && r <= ins.after + ins.count;
       const toT = r => ins && r > ins.after + ins.count ? r - ins.count : r; // 새 시트 행 -> 앞 달 시트 행
@@ -3198,6 +3260,12 @@ async function exportXlsx() {
       if (r.ch.length) z = XlsxIO.writeCellsZ(z, book, nm, r.ch);
       total += r.ch.length; pending += r.pending; notes.push(`${nm} 시트 추가 (${r.ch.filter(x => x.col >= 12).length}칸)`);
     }
+    // 3) A그룹 N 집계 행(33행) 수식을 A그룹 전체 행으로 (기준서 v1.3)
+    { let nFix = 0; const fixed = [];
+      for (const sh of book.sheets) { if (!/^\d{4}\.\d{1,2}$/.test(sh.name)) continue; let rr; try { rr = XlsxIO.readMonth(z, book, sh.name); } catch (e) { continue; }
+        const aRows = rr.persons.filter(p => { const s = staffCfg(p.name) || (CFG.staff || []).find(x => x.row === p.row && x.name === p.name); return s && s.group === 'A' && s.role !== '파트장'; }).map(p => p.row);
+        const r = XlsxIO.fixGroupNRowZ(z, book, sh.name, aRows); if (r.changed) { z = r.z; nFix++; fixed.push(sh.name + ' ' + r.row + '행(' + r.range + '행)'); } }
+      if (nFix) notes.push('A그룹 N 집계 수식 ' + fixed.join(', ')); }
     if (!notes.length) { toast('바뀐 칸이 없어요'); return; }
     if (z['xl/workbook.xml']) { let wb = XlsxIO.decode(z['xl/workbook.xml']); if (!/fullCalcOnLoad/.test(wb)) { wb = /<calcPr/.test(wb) ? wb.replace(/<calcPr/, '<calcPr fullCalcOnLoad="1"') : wb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>'); z = Object.assign({}, z, { 'xl/workbook.xml': new TextEncoder().encode(wb) }); z.__order = (z.__order || ST.z.__order).slice(); } }
     const blob = await XlsxIO.zip(z);
@@ -3214,7 +3282,7 @@ const WZ = { step: 0, mode: null, time: 15, n: 3, cands: [], running: false };
 const STRATS = [
   { name: '균형형', desc: '기준서 벌점 그대로', wmul: {} },
   { name: '연속 근무 최소형', desc: '4·5일 연속, 2일 블록 D→E를 더 강하게 피함', wmul: { work4: 2.5, work5: 2, split2: 2, blockShape: 2 } },
-  { name: '균등·선호형', desc: '근무수·N 개수 균등과 개인 선호를 더 강하게', wmul: { workSpread: 2, nightSpread: 2, pref: 3, handover: 1.5 } },
+  { name: '균등형', desc: '근무수·N 개수 균등을 더 강하게', wmul: { workSpread: 2, nightSpread: 2, handover: 1.5 } },
 ];
 function openWiz() {
   if (!ST.raw) { toast('엑셀 파일을 먼저 열어 주세요'); return; }
@@ -3289,7 +3357,7 @@ function renderWiz() {
   if (WZ.step === 0) {
     const pc = precheck(WZ.mode);
     const opt = (k, t, d) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1.5px solid ${WZ.mode === k ? 'var(--brand)' : 'var(--line)'};border-radius:10px;cursor:pointer"><input type="radio" name="wmode" value="${k}" ${WZ.mode === k ? 'checked' : ''} style="margin-top:3px"><span><b>${t}</b><br><span class="muted" style="font-size:12px">${d}</span></span></label>`;
-    b.innerHTML = `<h2 style="margin:0 0 4px">${monthLabel(ST.sheet)} 자동 생성</h2><p class="muted" style="margin:0 0 14px;font-size:12.5px">필수 규칙을 모두 지키는 근무표를 찾고, 서로 다른 기준(균형형 · 연속 근무 최소형 · 균등·선호형)으로 후보 3개를 만들어 보여 드려요. 보통 12초 정도 걸리고, 필수 규칙 위반이 남으면 알아서 조금 더 찾아요.</p>
+    b.innerHTML = `<h2 style="margin:0 0 4px">${monthLabel(ST.sheet)} 자동 생성</h2><p class="muted" style="margin:0 0 14px;font-size:12.5px">필수 규칙을 모두 지키는 근무표를 찾고, 서로 다른 기준(균형형 · 연속 근무 최소형 · 균등형)으로 후보 3개를 만들어 보여 드려요. 보통 12초 정도 걸리고, 필수 규칙 위반이 남으면 알아서 조금 더 찾아요.</p>
       <div class="h2" style="font-size:13px">어떤 칸을 새로 채울까요?</div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
         ${opt('empty', '빈 칸만 채우기', '지금 표에 들어 있는 값은 모두 그대로 둡니다.')}
