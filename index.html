@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.11.4 (2026-12-15, 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.11.5 (2026-12-15, 근무표 툴바 버튼 위치 고정(요약은 상단으로) · 파일 삭제 즉시 반영 · 홈 할 일에 삭제 버튼 · 상단 버튼은 근무표 화면에만 · 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -348,7 +348,11 @@ table.list{width:100%;border-collapse:collapse;font-size:12.5px}
 .grid tr.selrow td.c-name{font-weight:800}
 tfoot tr:nth-child(1) td{bottom:96px} tfoot tr:nth-child(2) td{bottom:72px} tfoot tr:nth-child(3) td{bottom:48px} tfoot tr:nth-child(4) td{bottom:24px} tfoot tr:nth-child(5) td{bottom:0}
 tfoot tr:nth-child(4) td,tfoot tr:nth-child(5) td{position:sticky;background:#fbfcfd;z-index:2}
-.tbtns{display:flex;gap:6px;margin-left:8px}
+.tbtns{display:flex;gap:6px;margin-left:auto}
+.top .summary{margin-left:0;flex:none}
+.top .sumbox{padding:4px 9px}
+@media (max-width:1500px){.top .sumbox.x2{display:none}}
+@media (max-width:1320px){.top .sumbox.x1{display:none}}
 .hist-list{display:flex;flex-direction:column;max-height:260px;overflow:auto;margin-top:6px}
 .hrow{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid var(--line2)}
 .hrow .hl{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -477,6 +481,7 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
       <div class="month" id="monthBox" style="display:none"><button id="mPrev" title="이전 달">‹</button><span id="monthLbl"></span><button id="mNext" title="다음 달">›</button></div>
       <span class="pill todo" id="statePill" style="display:none"></span>
       <div class="sp"></div>
+      <div class="summary" id="summary" style="display:none"></div>
       <button class="btn" id="undoBtn" title="Ctrl+Z" disabled>되돌리기</button>
       <button class="btn" id="exportBtn" disabled>엑셀 내보내기</button>
       <button class="btn pri" id="genBtn" disabled>자동 생성</button>
@@ -509,7 +514,6 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
           <span class="lg"><span class="chip" style="box-shadow:inset 0 0 0 2px var(--err)">&nbsp;</span>오류</span>
           <span class="lg"><span class="chip cell lock" style="border:1px solid var(--line);position:relative">&nbsp;</span>잠금·입력값</span><span class="lg"><span class="chip fcchip">&nbsp;</span>검증 위치</span>
         </div>
-        <div class="summary" id="summary"></div>
         <div class="tbtns"><button class="btn sm" id="leaderBtn" title="파트장 빈 칸을 평일 DZ, 토 P, 일 Q, 평일 공휴일 O로 채워요">파트장 채우기</button><button class="btn sm tg" id="prevBtn" title="전월 마지막 7일 보이기/숨기기">전월 7일</button><button class="btn sm tg" id="fitBtn" title="이름부터 잔여 연차까지 한 화면에 들어오게 글자를 줄여요">한 화면에 맞추기</button><button class="btn sm" id="rpToggle">오른쪽 패널 접기</button><button class="btn sm" id="resetBtn" title="신청 칸·잠근 칸은 남기고 엑셀 원래 값으로">초기화</button><button class="btn sm" id="printBtn" title="병동 게시용으로 근무표만 인쇄 (PDF 저장 가능)">인쇄</button></div>
       </div>
       <div class="print-only" id="printTitle"></div>
@@ -1744,7 +1748,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.11.4';
+const MAKER_VER = 'v0.11.5';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2156,8 +2160,11 @@ function renderAll() {
 }
 function monthLabel(s) { const [y, m] = s.split('.'); return `${y}년 ${+m}월`; }
 function renderTop() {
-  const has = !!ST.raw;
+  const has = !!ST.raw, onGrid = ST.screen === 'grid';
   $('#monthBox').style.display = has ? '' : 'none';
+  ['#undoBtn', '#exportBtn', '#genBtn'].forEach(s => $(s).style.display = onGrid ? '' : 'none');
+  $('#summary').style.display = has && onGrid ? '' : 'none';
+  if (!has) { $('#statePill').style.display = 'none'; $('#navErr').style.display = 'none'; $('#wardInfo').textContent = '엑셀 파일을 열어 주세요'; $('#summary').innerHTML = ''; }
   ['#exportBtn', '#genBtn'].forEach(s => $(s).disabled = !has);
   $('#undoBtn').disabled = !ST.hist.length;
   { const wn = $('#wardName'); if (wn) wn.textContent = CFG.ward || '병동 이름 넣기'; }
@@ -2210,7 +2217,7 @@ function setupSteps() {
   }
   return [ward, work,
     { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rules', '직접 넣기']], edit: [['guideUp', '다시 올리기']] },
-    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']], edit: [['xls', '다른 엑셀 열기']] },
+    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']], edit: [['xls', '다른 엑셀 열기'], ['fileDel', '삭제']] },
   ];
 }
 function todoKey() { return ST.file && ST.sheet ? ST.file.name + '|' + ST.sheet : ''; }
@@ -2392,7 +2399,7 @@ function focusSet() {
 }
 function renderGrid() {
   const box = $('#gridbox');
-  if (!ST.raw) return;
+  if (!ST.raw) { box.innerHTML = '<div class="empty" style="padding:40px">홈에서 엑셀 파일을 먼저 열어 주세요.</div>'; $('#summary').innerHTML = ''; $('#issues').innerHTML = ''; renderCell(); renderHistory(); return; }
   const M = ST.M, T = ST.raw.T, prs = P();
   const fs2 = focusSet();
   const ui = CFG.ui || {};
@@ -2456,8 +2463,8 @@ function baseOff() {
 }
 function renderSummary() {
   const V = ST.V, b = balStats(V, ST.M), fr = fillRate(), bo = baseOff();
-  $('#summary').innerHTML = `<div class="sumbox" title="수정 가능한 칸 중 채워진 비율">완성도 <b>${fr}%</b></div><div class="sumbox" title="주휴 P·Q ${bo.pq}개 + 생휴 G 1개. 여기에 나이트 5개마다 슬립 S 1개, 연차 F가 더해져요. 전월 주휴·N 개수에 따라 사람마다 조금 달라요.">기본 OFF <b>${bo.total}일</b>+S</div>`;
-  $('#summary').innerHTML += `<div class="sumbox ${V.summary.error ? 'e' : 'k'}">오류 <b>${V.summary.error}</b></div><div class="sumbox w">경고 <b>${V.summary.warn || 0}</b></div><div class="sumbox">근무 <b>${b.w}</b></div><div class="sumbox">N <b>${b.n}</b></div>`;
+  $('#summary').innerHTML = `<div class="sumbox x1" title="수정 가능한 칸 중 채워진 비율">완성도 <b>${fr}%</b></div><div class="sumbox x1" title="주휴 P·Q ${bo.pq}개 + 생휴 G 1개. 여기에 나이트 5개마다 슬립 S 1개, 연차 F가 더해져요. 전월 주휴·N 개수에 따라 사람마다 조금 달라요.">기본 OFF <b>${bo.total}일</b>+S</div>`;
+  $('#summary').innerHTML += `<div class="sumbox ${V.summary.error ? 'e' : 'k'}">오류 <b>${V.summary.error}</b></div><div class="sumbox w">경고 <b>${V.summary.warn || 0}</b></div><div class="sumbox x2">근무 <b>${b.w}</b></div><div class="sumbox x2">N <b>${b.n}</b></div>`;
 }
 function ruleLabel(id) { const r = RULE_INFO[id]; if (r) return id + ' ' + r[1]; const c = (CFG.customRules || []).find(x => x.id === id); return c ? id + ' ' + (c.name || '사용자 규칙') : id; }
 function renderIssues() {
@@ -3582,7 +3589,7 @@ function bind() {
     const tm = t.closest('[data-todo-mark]'); if (tm) { setTodoMark(tm.dataset.todoMark, tm.dataset.v ? '직접 표시' : ''); return; }
     const td = t.closest('[data-todo]'); if (td) { const k = td.dataset.todo;
       if (k === 'setupOpen') { ST.todoSetupOpen = true; renderTodo(); } else if (k === 'setupClose') { ST.todoSetupOpen = false; ST.todoEdit = null; renderTodo(); } else if (k === 'editClose') { ST.todoEdit = null; renderTodo(); } else if (k === 'gen') openWiz(); else if (k === 'export') exportXlsx(); else if (k === 'ward') editWard(); else if (k === 'wkNew') WK.create(); else if (k === 'wkOpenT') WK.open(); else if (k === 'wkDownT') WK.download();
-      else if (k === 'guideUp') $('#gdHome').click(); else if (k === 'xls') $('#xlsIn').click(); else go(k); return; }
+      else if (k === 'guideUp') $('#gdHome').click(); else if (k === 'xls') $('#xlsIn').click(); else if (k === 'fileDel') closeFile(); else go(k); return; }
     const cell = t.closest('td.cell[data-i]'); if (cell) { selectCell(+cell.dataset.i, +cell.dataset.d); return; }
     const alw = t.closest('[data-allow]'); if (alw) { setAllow(+alw.dataset.allow, true); return; }
     const ual = t.closest('[data-unallow]'); if (ual) { setAllow(+ual.dataset.unallow, false); return; }
