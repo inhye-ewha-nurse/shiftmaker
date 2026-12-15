@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.8 (2026-12-15) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.9 (2026-12-15) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -28,9 +28,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .nav .ic{width:18px;height:18px;flex:none}
 .nav .cnt{margin-left:auto;font-size:11px;background:var(--err);color:#fff;border-radius:10px;padding:0 6px;font-weight:600}
 .side .sep{height:1px;background:var(--line);margin:10px 6px}
-.side .ward{margin-top:auto;padding:10px;border:1px solid var(--line);border-radius:var(--r);font-size:12px;color:var(--sub)}
+.side .ward{margin:2px 0 10px;padding:10px;border:1px solid var(--line);border-radius:var(--r);font-size:12px;color:var(--sub)}
 .side .ward b{color:var(--text);display:block;font-size:13px}
-.side .wkbox{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.side .wkbox{margin-top:auto;display:flex;flex-direction:column;gap:6px}
 .wkst{display:flex;flex-direction:column;font-size:11.5px;padding:8px 10px;border-radius:var(--r);border:1px solid var(--line);min-width:0}
 .wkst b{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wkst.ok span{color:var(--ok)}.wkst.warn span{color:var(--warn)}.wkst.err span{color:var(--err)}
@@ -210,27 +210,29 @@ table.list{width:100%;border-collapse:collapse;font-size:12.5px}
 .flow i.d{background:var(--brand)}.flow i.c{background:#f79009}
 .flowlbl{display:grid;grid-template-columns:repeat(5,1fr);font-size:10.5px;color:var(--faint);gap:4px}
 .two{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin-top:14px}
-.todo{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line2);align-items:center}
-.todo:last-child{border:0}
-.todo .ix{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;flex:none;background:var(--line2);color:var(--sub)}
+#todoList .todo{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line2);align-items:center}
+#todoList .todo:last-child{border:0}
+#todoList .todo .ix{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;flex:none;background:var(--line2);color:var(--sub)}
 /* 지금 할 일 (v0.8) */
 .todocard{padding:4px 22px 10px;border:1.5px solid var(--brand);box-shadow:0 6px 20px rgba(14,124,107,.10)}
 .todocard .tdh{display:flex;align-items:center;gap:10px;padding:16px 0 6px}
 .todocard .tdh .h2{font-size:18px}
-.todocard .todo{padding:13px 12px;margin:0 -12px;border-radius:10px}
-.todocard .todo b{font-size:14px}
-.todocard .todo p{margin:2px 0 0;font-size:12.5px;color:var(--sub)}
-.todocard .todo.cur{background:var(--brand-50);border-bottom-color:transparent}
-.todocard .todo.cur .ix{background:var(--brand);color:#fff}
-.todocard .todo.cur b{color:var(--brand)}
-.todocard .todo.done .ix{background:var(--ok-50);color:var(--ok)}
-.todocard .todo.done b{color:var(--sub);font-weight:600}
-.todocard .todo.done p{color:var(--faint)}
-.todocard .todo.skip .ix{background:var(--line2);color:var(--faint)}
-.todocard .tdb{display:flex;gap:6px;align-items:center;flex:none}
-.todocard .lnk{border:0;background:none;color:var(--faint);font-size:11.5px;cursor:pointer;text-decoration:underline;padding:2px 4px}
-.todocard .tdsub{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--sub);padding:14px 0 4px;border-top:1px solid var(--line);margin-top:4px}
-.todocard .setupdone{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ok);padding:6px 0 10px}
+#todoList .todo{padding:13px 12px;margin:0 -12px;border-radius:10px}
+#todoList .todo b{font-size:14px}
+#todoList .todo p{margin:2px 0 0;font-size:12.5px;color:var(--sub)}
+#todoList .todo.cur{background:var(--brand-50);border-bottom-color:transparent}
+#todoList .todo.cur .ix{background:var(--brand);color:#fff}
+#todoList .todo.cur b{color:var(--brand)}
+#todoList .todo.done .ix{background:var(--ok-50);color:var(--ok)}
+#todoList .todo.done b{color:var(--sub);font-weight:600}
+#todoList .todo.done p{color:var(--faint)}
+#todoList .todo.skip .ix{background:var(--line2);color:var(--faint)}
+#todoList .tdb{display:flex;gap:6px;align-items:center;flex:none}
+#todoList .lnk{border:0;background:none;color:var(--faint);font-size:11.5px;cursor:pointer;text-decoration:underline;padding:2px 4px}
+#todoList .tdsub{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--sub);padding:14px 0 4px;border-top:1px solid var(--line);margin-top:4px}
+#todoList .setupdone{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ok);padding:6px 0 10px}
+#todoList .wkmsg{margin-top:6px;font-size:12px;line-height:1.6}
+.todocard .tdh .pill{flex:none}
 .log{display:flex;gap:10px;padding:9px 0;font-size:12.5px;border-bottom:1px solid var(--line2)}
 .log time{color:var(--faint);width:70px;flex:none;font-variant-numeric:tabular-nums}
 
@@ -447,6 +449,7 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
 <div class="app">
   <aside class="side">
     <div class="logo"><div class="mk"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><b>근무표 메이커</b><small>3교대 자동 생성</small></div></div>
+    <div class="ward" id="wardBox"><b id="wardName" title="눌러서 병동 이름 바꾸기" style="cursor:pointer">병동 이름 넣기</b><span id="wardInfo">엑셀 파일을 열어 주세요</span></div>
     <button class="nav on" data-go="home"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9l7-6 7 6v8H3z"/></svg>홈</button>
     <button class="nav" data-go="grid"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 8h14M8 3v14"/></svg>근무표<span class="cnt" id="navErr" style="display:none">0</span></button>
     <button class="nav" data-go="req"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4M13 2v4"/></svg>신청 오프</button>
@@ -456,7 +459,6 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
     <button class="nav" data-go="stats"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16V9M10 16V4M16 16v-5"/></svg>통계·균등</button>
     <div class="sep"></div>
     <button class="nav" id="openWiz"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2l1.8 4.2L16 8l-4.2 1.8L10 14l-1.8-4.2L4 8l4.2-1.8z"/><path d="M15 13l.8 1.9L18 16l-2.2.9L15 19l-.8-2.1L12 16l2.2-1.1z"/></svg>자동 생성</button>
-    <div class="ward" id="wardBox"><b id="wardName" title="눌러서 병동 이름 바꾸기" style="cursor:pointer">병동 이름 넣기</b><span id="wardInfo">엑셀 파일을 열어 주세요</span></div>
     <div class="wkbox" id="wkBox"></div>
   </aside>
 
@@ -473,9 +475,8 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
 
     <!-- HOME -->
     <section class="screen on" id="s-home">
-      <div class="card todocard"><div class="tdh"><span class="h2">지금 할 일</span><span id="todoProg"></span></div><div id="todoList"></div><input type="file" id="gdHome" accept=".docx,.md,.json" hidden></div>
-      <div class="card" id="wkCard" style="padding:14px 18px;margin:14px 0"></div>
-        <div class="card" style="padding:18px">
+      <div class="card todocard"><div class="tdh"><span class="h2">지금 할 일</span><span id="todoProg"></span></div><div id="todoList"></div><input type="file" id="gdHome" accept=".docx,.md,.json" hidden><input type="file" id="wkIn" accept=".json" hidden></div>
+        <div class="card" style="padding:18px;margin-top:14px">
           <div class="h2">근무표 엑셀 열기</div>
           <p class="muted" style="font-size:12px;margin:4px 0 12px">월별 시트(예: 2027.02)가 있는 근무표 파일을 엽니다. 파일은 이 PC 안에서만 읽고, 어디로도 보내지 않아요. 원본은 바뀌지 않고 내보낼 때 새 파일로 저장합니다.</p>
           <label class="drop" id="xlsDrop"><input type="file" id="xlsIn" accept=".xlsx" hidden>
@@ -1649,7 +1650,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.8';
+const MAKER_VER = 'v0.9';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1837,7 +1838,7 @@ const WK = (() => {
       (state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
     const card = $('#wkCard'); if (!card) return;
     let h = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">작업 파일</span><span class="wkst ${lv}" style="flex-direction:row;gap:8px"><b>${meta ? esc(meta.name) : ''}</b><span>${txt}</span></span><span style="flex:1"></span>`;
-    if (state === 'nofs') h += `<button class="btn sm" id="wkDown">작업 파일 내려받기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button><input type="file" id="wkIn" accept=".json" hidden>`;
+    if (state === 'nofs') h += `<button class="btn sm" id="wkDown">작업 파일 내려받기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
     else if (!meta) h += `<button class="btn sm pri" id="wkCreate">작업 파일 만들기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
     else h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : ''}<button class="btn sm" id="wkOpen">다른 작업 파일 열기</button><button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연결 끊기</button>`;
     h += '</div>';
@@ -1851,6 +1852,7 @@ const WK = (() => {
   function bindUI() {
     document.addEventListener('click', e => {
       const t = e.target.closest('button'); if (!t || !/^wk/.test(t.id)) return;
+      if (typeof ST !== 'undefined') ST.todoEdit = null;
       if (t.id === 'wkCreate' || t.id === 'wkCreate2') create();
       if (t.id === 'wkOpen') open();
       if (t.id === 'wkDown') download();
@@ -1858,12 +1860,12 @@ const WK = (() => {
       if (t.id === 'wkLoad') loadFromFile();
       if (t.id === 'wkKeep') keepLocal();
       if (t.id === 'wkOff') disconnect();
-      if (t.id === 'wkGo') go('home');
+      if (t.id === 'wkGo') { ST.todoSetupOpen = true; go('home'); }
     });
     document.addEventListener('change', e => { if (e.target.id === 'wkIn') { const f = e.target.files[0]; if (f) openFromInput(f); e.target.value = ''; } });
     window.addEventListener('beforeunload', e => { if (meta && meta.dirty && (state === 'ok' || state === 'saving')) { flush(); e.preventDefault(); e.returnValue = ''; } });
   }
-  return { init, touch, flush, render, bindUI, create, open, resume, sync, download, serialize, parse, applyData, api, get state() { return state; }, get meta() { return meta; }, set meta(m) { meta = m; }, set state(s) { state = s; } };
+  return { init, touch, flush, render, bindUI, create, open, resume, sync, download, serialize, parse, applyData, api, statusLine, get state() { return state; }, get meta() { return meta; }, set meta(m) { meta = m; }, set state(s) { state = s; } };
 })();
 
 /* ---------- 상태 ---------- */
@@ -2077,13 +2079,23 @@ function renderHome() {
 }
 // 지금 할 일 (v0.8): 처음 설정 4단계(병동 이름 → 작업 파일 → 기준서 → 엑셀) + 이 달 할 일. 끝난 일은 '완료'로 표시
 function setupSteps() {
-  const fsOK = WK.state !== 'nofs', wm = WK.meta;
-  return [
-    { t: '병동 이름 넣기', d: '인쇄 제목과 내보내는 파일 이름에 쓰여요.', done: !!CFG.ward, dt: CFG.ward, btns: [['ward', '입력']] },
-    fsOK ? { t: '작업 파일 만들기', d: '작업 내용이 자동 저장될 파일을 정해요 (Google Drive 폴더나 이 PC 폴더). 이미 있으면 \'열기\'로 이어서 써요.', done: !!(wm && wm.handle), dt: wm && wm.name, btns: [['wkNew', '만들기'], ['wkOpenT', '열기']] }
-         : { t: '작업 파일', d: '이 브라우저는 자동 저장이 안 돼요. Chrome이나 Edge로 열면 자동 저장돼요. 지금은 가끔 \'내려받기\'로 저장해 두세요.', skip: true, btns: [['wkDownT', '내려받기']] },
-    { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rules', '직접 넣기']] },
-    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']] },
+  const ws = WK.state, wm = WK.meta, ed = ST.todoEdit;
+  const ward = { t: '병동 이름 넣기', d: '인쇄 제목과 내보내는 파일 이름에 쓰여요.', done: !!CFG.ward, dt: CFG.ward, btns: [['ward', '입력']], edit: [['ward', '수정']] };
+  let work;
+  if (ws === 'nofs') work = { t: '작업 파일', d: '이 브라우저는 자동 저장이 안 돼요. Chrome이나 Edge로 열면 자동 저장돼요. 여기서는 끝낼 때 \'내려받기\'로 저장해 두세요.', skip: true, btns: [['', '내려받기', 'wkDown'], ['', '열기', 'wkOpen']] };
+  else if (!wm) work = { t: '작업 파일 만들기', d: '작업 내용이 자동 저장될 파일을 정해요 (Google Drive 폴더나 이 PC 폴더). 이미 있으면 \'열기\'로 이어서 써요.', btns: [['', '만들기', 'wkCreate'], ['', '열기', 'wkOpen']] };
+  else {
+    const [lv, txt] = WK.statusLine();
+    if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · 브라우저를 다시 열어서 저장 허용이 필요해요.', btns: [['', '이어서 쓰기', 'wkResume'], ['', '다른 파일 열기', 'wkOpen']] };
+    else if (ws === 'conflict') work = { t: '작업 파일 충돌 해결', d: `다른 PC(또는 다른 창)에서 ${wm.name}을 먼저 저장했어요. 섞이지 않게 자동 저장을 멈췄어요.`, btns: [['', '파일 내용 불러오기 (이 PC 변경은 버림)', 'wkLoad'], ['', '이 PC 내용으로 덮어쓰기', 'wkKeep']] };
+    else if (lv === 'err') work = { t: '작업 파일 확인', d: wm.name + ' · ' + txt, btns: [['', '다른 파일 열기', 'wkOpen'], ['', '연결 끊기', 'wkOff']] };
+    else work = { t: '작업 파일 만들기', done: true, dt: wm.name + ' · ' + txt, edit: [['', '수정', '', 'work']],
+      editing: ed === 'work', editBtns: [['', '다른 작업 파일 열기', 'wkOpen'], ['', '사본 내려받기', 'wkDown'], ['', '연결 끊기', 'wkOff'], ['editClose', '닫기']],
+      editNote: '한 번에 한 PC에서만 열어 쓰세요. PC를 바꿀 때는 Drive 동기화가 끝난 뒤 열어요.' };
+  }
+  return [ward, work,
+    { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rules', '직접 넣기']], edit: [['guideUp', '다시 올리기']] },
+    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']], edit: [['xls', '다른 엑셀 열기']] },
   ];
 }
 function todoKey() { return ST.file && ST.sheet ? ST.file.name + '|' + ST.sheet : ''; }
@@ -2106,14 +2118,23 @@ function monthSteps() {
     { t: '엑셀 내보내기', d: '원본은 그대로 두고 새 파일로 저장해요.' + (nv ? ' 새로 만든 달은 시트로 추가돼요.' : ''), done: !!md.export, dt: md.export ? md.export + ' 내보냄' : '', btns: [['export', '내보내기']], mark: 'export' },
   ];
 }
+function todoBtn(b, pri) {
+  // b = [data-todo 값, 글자, 버튼 id(작업 파일 기능), 수정 열기 대상]
+  const cls = 'btn sm' + (pri ? ' pri' : '');
+  if (b[3]) return `<button class="${cls}" data-todo-edit="${b[3]}">${b[1]}</button>`;
+  if (b[2]) return `<button class="${cls}" id="${b[2]}">${b[1]}</button>`;
+  return `<button class="${cls}" data-todo="${b[0]}">${b[1]}</button>`;
+}
 function todoHTML(items, base, noCur) {
   const cur = noCur ? -1 : items.findIndex(x => !x.done && !x.skip);
   return items.map((x, k) => {
     const cls = x.done ? 'done' : x.skip ? 'skip' : k === cur ? 'cur' : '';
-    const right = x.done
-      ? `<span class="pill done">완료</span>${x.mark ? `<button class="lnk" data-todo-mark="${x.mark}" data-v="">취소</button>` : ''}`
-      : x.btns.map((b, j) => `<button class="btn sm${k === cur && j === 0 ? ' pri' : ''}" data-todo="${b[0]}">${b[1]}</button>`).join('') + (x.mark ? `<button class="lnk" data-todo-mark="${x.mark}" data-v="1">완료로 표시</button>` : '');
-    return `<div class="todo ${cls}"><span class="ix">${x.done ? '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>' : base + k + 1}</span><div style="flex:1;min-width:0"><b>${esc(x.t)}</b><p>${esc(x.done && x.dt ? x.dt : x.d)}</p></div><div class="tdb">${right}</div></div>`;
+    let right;
+    if (x.done && x.editing) right = x.editBtns.map(b => todoBtn(b)).join('');
+    else if (x.done) right = `<span class="pill done">완료</span>${(x.edit || []).map(b => todoBtn(b)).join('')}${x.mark ? `<button class="lnk" data-todo-mark="${x.mark}" data-v="">취소</button>` : ''}`;
+    else right = x.btns.map((b, j) => todoBtn(b, k === cur && j === 0)).join('') + (x.mark ? `<button class="lnk" data-todo-mark="${x.mark}" data-v="1">완료로 표시</button>` : '');
+    const note = x.done && x.editing && x.editNote ? `<p class="faint">${esc(x.editNote)}</p>` : '';
+    return `<div class="todo ${cls}"><span class="ix">${x.done ? '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>' : base + k + 1}</span><div style="flex:1;min-width:0"><b>${esc(x.t)}</b><p>${esc(x.done && x.dt ? x.dt : x.d)}</p>${note}</div><div class="tdb">${right}</div></div>`;
   }).join('');
 }
 function renderTodo() {
@@ -2121,8 +2142,8 @@ function renderTodo() {
   const su = setupSteps(), suDone = su.every(x => x.done || x.skip);
   const ms = ST.file && ST.grid ? monthSteps() : [];
   let h = '';
-  if (suDone) h += `<div class="setupdone"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg><b>처음 설정 완료</b><span class="faint">병동 이름 · 작업 파일 · 기준서 · 엑셀</span></div>`;
-  else h += todoHTML(su, 0);
+  if (suDone && !ST.todoSetupOpen) h += `<div class="setupdone"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg><b>처음 설정 완료</b><span class="faint">병동 이름 · 작업 파일 · 기준서 · 엑셀</span><span style="flex:1"></span><button class="btn sm" data-todo="setupOpen">설정 보기·수정</button></div>`;
+  else h += todoHTML(su, 0) + (suDone ? '<div style="text-align:right;padding:4px 0 8px"><button class="lnk" data-todo="setupClose">접기</button></div>' : '');
   if (ms.length) h += `<div class="tdsub">${monthLabel(ST.sheet)} 할 일</div>` + todoHTML(ms, 0, !suDone);
   el.innerHTML = h;
   const all = (suDone ? [] : su.filter(x => !x.skip)).concat(ms), n = all.filter(x => x.done).length;
@@ -3368,9 +3389,10 @@ function bind() {
   document.addEventListener('click', e => {
     const t = e.target;
     const op = t.closest('[data-open]'); if (op) { const s = op.dataset.open; if (s === ST.sheet) go('grid'); else openSheet(s).then(() => go('grid')); return; }
+    const tme = t.closest('[data-todo-edit]'); if (tme) { ST.todoEdit = tme.dataset.todoEdit; renderTodo(); return; }
     const tm = t.closest('[data-todo-mark]'); if (tm) { setTodoMark(tm.dataset.todoMark, tm.dataset.v ? '직접 표시' : ''); return; }
     const td = t.closest('[data-todo]'); if (td) { const k = td.dataset.todo;
-      if (k === 'gen') openWiz(); else if (k === 'export') exportXlsx(); else if (k === 'ward') editWard(); else if (k === 'wkNew') WK.create(); else if (k === 'wkOpenT') WK.open(); else if (k === 'wkDownT') WK.download();
+      if (k === 'setupOpen') { ST.todoSetupOpen = true; renderTodo(); } else if (k === 'setupClose') { ST.todoSetupOpen = false; ST.todoEdit = null; renderTodo(); } else if (k === 'editClose') { ST.todoEdit = null; renderTodo(); } else if (k === 'gen') openWiz(); else if (k === 'export') exportXlsx(); else if (k === 'ward') editWard(); else if (k === 'wkNew') WK.create(); else if (k === 'wkOpenT') WK.open(); else if (k === 'wkDownT') WK.download();
       else if (k === 'guideUp') $('#gdHome').click(); else if (k === 'xls') $('#xlsIn').click(); else go(k); return; }
     const cell = t.closest('td.cell[data-i]'); if (cell) { selectCell(+cell.dataset.i, +cell.dataset.d); return; }
     const alw = t.closest('[data-allow]'); if (alw) { setAllow(+alw.dataset.allow, true); return; }
