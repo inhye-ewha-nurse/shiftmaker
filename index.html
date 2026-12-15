@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.11.5 (2026-12-15, 근무표 툴바 버튼 위치 고정(요약은 상단으로) · 파일 삭제 즉시 반영 · 홈 할 일에 삭제 버튼 · 상단 버튼은 근무표 화면에만 · 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.11.6 (2026-12-15, 신청 직접 등록 종류를 근무표 근무 종류와 같게 · 근무표 툴바 버튼 위치 고정(요약은 상단으로) · 파일 삭제 즉시 반영 · 홈 할 일에 삭제 버튼 · 상단 버튼은 근무표 화면에만 · 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -373,8 +373,10 @@ tfoot tr:nth-child(4) td,tfoot tr:nth-child(5) td{position:sticky;background:#fb
 .rform{display:flex;flex-direction:column;gap:8px}
 .rform label{font-size:11.5px;color:var(--sub);display:flex;flex-direction:column;gap:3px}
 .rform select,.rform input{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;background:#fff}
-.rcodes{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
-.rcodes button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 0;font-weight:700;font-size:12px}
+.rcodes{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.rcodes button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 0;font-weight:700;font-size:12px;line-height:1.2}
+.rcodes button small{display:block;font-weight:500;font-size:10px;color:var(--faint)}
+.rcodes button.on small{color:#d0d5dd}
 .rcodes button.on{background:var(--text);color:#fff;border-color:var(--text)}
 select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:inherit;font-size:12px;margin-right:8px;background:#fff}
 .lnk{border:0;background:none;color:var(--brand);font-weight:600;font-size:12px;padding:0;text-decoration:underline}
@@ -557,7 +559,7 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
             <div class="rform">
               <label>이름<select id="rfName"></select></label>
               <div style="display:flex;gap:6px"><label style="flex:1">날짜<select id="rfFrom"></select></label><label style="flex:1">끝 날짜<select id="rfTo"></select></label></div>
-              <label>종류</label><div class="rcodes" id="rfCode"><button data-c="D">D</button><button data-c="E">E</button><button data-c="N">N</button><button data-c="OFF">휴</button><button data-c="P">P</button><button data-c="Q">Q</button><button data-c="G">G</button><button data-c="S">S</button><button data-c="F">F</button></div>
+              <label>종류</label><div class="rcodes" id="rfCode"><button data-c="D">D<small>데이</small></button><button data-c="E">E<small>이브닝</small></button><button data-c="N">N<small>나이트</small></button><button data-c="P">P<small>주휴</small></button><button data-c="Q">Q<small>주휴</small></button><button data-c="G">G<small>생휴</small></button><button data-c="S">S<small>슬립</small></button><button data-c="F">F<small>연차</small></button><button data-c="O">O<small>공휴일</small></button><button data-c="OH">OH<small>대체</small></button><button data-c="UE">UE<small>노조공가</small></button><button data-c="CE">CE<small>보수교육</small></button><button data-c="OFF">휴<small>코드 자동</small></button></div>
               <input id="rfMemo" maxlength="50" placeholder="사유 (선택, 50자)">
               <div style="display:flex;gap:6px;align-items:center"><select id="rfStatus" style="flex:1"><option value="반영">반영 (노란 칸으로)</option><option value="대기">대기 (목록에만)</option></select><button class="btn pri sm" id="rfAdd">등록</button></div>
             </div>
@@ -1748,7 +1750,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.11.5';
+const MAKER_VER = 'v0.11.6';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2621,7 +2623,7 @@ function renderReqForm() {
 function addReqFromForm() {
   if (!ST.raw) { toast('엑셀 파일을 먼저 열어 주세요'); return; }
   const i = +$('#rfName').value, a = +$('#rfFrom').value, bv = $('#rfTo').value, b = bv === '' ? a : +bv;
-  const code = ST.rfCode || 'OFF', memo = $('#rfMemo').value.trim(), status = $('#rfStatus').value;
+  const code = codeFor(i, ST.rfCode || 'OFF'), memo = $('#rfMemo').value.trim(), status = $('#rfStatus').value; // 근무표 칸과 같은 코드 (파트장 D → DZ)
   if (b < a) { toast('끝 날짜가 시작보다 빨라요'); return; }
   const items = []; for (let d = a; d <= b; d++) items.push({ i, d, code, memo });
   const hol = items.filter(x => code === 'F' && ST.M.days[x.d].holF);
