@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>근무표 메이커</title>
-<!-- 근무표 메이커 v0.11.3 (2026-12-15, 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
+<!-- 근무표 메이커 v0.11.4 (2026-12-15, 검증 결과에서 허용한 인원 차이는 아래 인원 줄에서 빨간 표시 안 함 · 확인 창 14곳을 브라우저 팝업 대신 레이어 팝업으로 · 병동 이름 입력도 레이어 팝업 · 기준서 v1.4 반영: 입력값 변경안 · 규칙·설정에서 기준서 영역을 화면 위 전체 폭으로) · 3교대 근무표 자동 생성 · 병동 정보 없이 시작하는 파일 하나를 모두가 같이 씀 (우리 병동 규칙·인력은 기준서나 설정 JSON을 올려서 넣고, 작업 파일에 저장) · 외부 파일·서버 없이 이 파일 하나로 동작 · 작업 내용은 사용자가 고른 작업 파일(.json)에 자동 저장 -->
 <style>
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e4e7ec; --line2:#f0f2f5; --text:#101828; --sub:#5d6677; --faint:#98a2b3;
@@ -1744,7 +1744,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.11.3';
+const MAKER_VER = 'v0.11.4';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2087,9 +2087,9 @@ function revalidate() {
   if (!ST.raw) return;
   ST.M = buildModel(ST.grid, 'validate');
   ST.V = applyAllow(Engine.validate(ST.M, { inputCells: true }));
-  ST.cellSev = {}; ST.daySev = {};
+  ST.cellSev = {}; ST.daySev = {}; ST.cntAllowed = new Set();
   ST.V.issues.forEach(x => {
-    if (x.sev === 'allowed') return;
+    if (x.sev === 'allowed') { const m = x.id === 'H03' && x.d != null && /일 ([DEN]) /.exec(x.msg || ''); if (m) ST.cntAllowed.add(x.d + ',' + m[1]); return; }
     if (x.p != null && x.d != null) { const k = x.p + ',' + x.d; if (ST.cellSev[k] !== 'error') ST.cellSev[k] = x.sev; }
     if (x.p == null && x.d != null && x.sev === 'error') ST.daySev[x.d] = 1;
   });
@@ -2429,7 +2429,7 @@ function renderGrid() {
   ['D', 'E', 'N'].forEach(s => {
     h += `<tr><td class="c-name">${s} 인원</td><td class="c-grp"></td>`;
     if (!hidePrev) M.prevDays.forEach(() => { h += '<td class="hist"></td>'; });
-    M.days.forEach((day, d) => { const n = M.counts[d][s], need = day.req[s] ?? n; h += `<td class="${n !== need ? 'bad' : ''} ${fs2 && fs2.days.has(d) ? 'fc' : ''}" title="기준 ${need}명">${n !== need ? n + '/' + need : n}</td>`; });
+    M.days.forEach((day, d) => { const n = M.counts[d][s], need = day.req[s] ?? n, alw = n !== need && ST.cntAllowed && ST.cntAllowed.has(d + ',' + s); h += `<td class="${n !== need && !alw ? 'bad' : ''} ${fs2 && fs2.days.has(d) ? 'fc' : ''}" title="기준 ${need}명${alw ? ' · 이번 달 허용함' : ''}">${n !== need && !alw ? n + '/' + need : n}</td>`; });
     h += `<td class="st" colspan="${XL_COLS.length}"></td></tr>`;
   });
   h += '</tfoot></table>';
