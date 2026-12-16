@@ -1807,7 +1807,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.4';
+const MAKER_VER = 'v0.17.5';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2408,8 +2408,8 @@ function setupSteps() {
     else if (lv === 'err') work = { t: wm.gd ? '구글 드라이브 저장 안 됨' : '작업 파일 확인', d: wm.name + ' · ' + txt + (wm.gd ? ' · 작업 내용은 이 PC에 그대로 있어요.' : ''), btns: (wm.gd ? [['', '다시 저장', 'wkRetry']] : []).concat([['adv', '고급에서 보기']]) };
   }
   return [ward].concat(work ? [work] : []).concat([
-    { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rulesManual', '직접 넣기']].concat((() => { try { return localStorage.getItem(NS + '.cfgBeforeReset') ? [['guideUndo', '삭제 되돌리기']] : []; } catch (e) { return []; } })()), edit: [['guideUp', '다시 올리기'], ['guideDel', '삭제']] },
-    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']], edit: [['xls', '다른 엑셀 열기'], ['fileDel', '삭제']] },
+    { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rulesManual', '직접 넣기'], ['sampleGuide', '샘플 받기']].concat((() => { try { return localStorage.getItem(NS + '.cfgBeforeReset') ? [['guideUndo', '삭제 되돌리기']] : []; } catch (e) { return []; } })()), edit: [['guideUp', '다시 올리기'], ['guideDel', '삭제']] },
+    { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기'], ['sampleXls', '샘플 받기']], edit: [['xls', '다른 엑셀 열기'], ['fileDel', '삭제']] },
   ]);
 }
 function todoKey() { return ST.file && ST.sheet ? ST.file.name + '|' + ST.sheet : ''; }
@@ -3938,6 +3938,7 @@ function bind() {
     const tm = t.closest('[data-todo-mark]'); if (tm) { setTodoMark(tm.dataset.todoMark, tm.dataset.v ? '직접 표시' : ''); return; }
     const td = t.closest('[data-todo]'); if (td) { const k = td.dataset.todo;
       if (k === 'setupOpen') { ST.todoSetupOpen = true; renderTodo(); } else if (k === 'setupClose') { ST.todoSetupOpen = false; ST.todoEdit = null; renderTodo(); } else if (k === 'editClose') { ST.todoEdit = null; renderTodo(); } else if (k === 'gen') openWiz(); else if (k === 'export') exportXlsx(); else if (k === 'ward') editWard(); else if (k === 'wkNew') WK.create(); else if (k === 'wkOpenT') WK.open(); else if (k === 'wkDownT') WK.download();
+      else if (k === 'sampleGuide' || k === 'sampleXls') dlSample(k);
       else if (k === 'guideUp') $('#gdHome').click(); else if (k === 'xls') $('#xlsIn').click(); else if (k === 'fileDel') closeFile(); else if (k === 'rulesManual') { ST.manualRules = true; go('rules', true); } else if (k === 'guideDel') deleteGuide(); else if (k === 'guideUndo') undoResetRules(); else go(k); return; }
     const cell = t.closest('td.cell[data-i]'); if (cell) { selectCell(+cell.dataset.i, +cell.dataset.d); return; }
     const alw = t.closest('[data-allow]'); if (alw) { setAllow(+alw.dataset.allow, true); return; }
@@ -4078,6 +4079,12 @@ function askConfirm(o, text) {
   return new Promise(res => { _askRes = v => { _askRes = null; $('#askmod').classList.remove('on'); res(v); }; });
 }
 
+// 샘플 파일 받기 (v0.17.5): 가명으로 바꾼 예시 기준서·근무표. GitHub Pages의 같은 폴더에 있음
+function dlSample(k) {
+  const [href, name] = k === 'sampleGuide' ? ['sample-guide.docx', '기준서(샘플).docx'] : ['sample-schedule.xlsx', '근무표(샘플).xlsx'];
+  const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); setTimeout(() => a.remove(), 1000);
+  toast(name + ' 받는 중이에요. 이름은 모두 가명이에요.');
+}
 // 목록에서 하나 고르기 (v0.17.2): 고른 번호, 취소면 null
 function askPick(o, text, items) {
   if (_askRes) _askRes(false);
