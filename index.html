@@ -33,6 +33,19 @@ button{font:inherit;color:inherit;cursor:pointer}
 .side .ward{margin:2px 0 10px;padding:10px;border:1px solid var(--line);border-radius:var(--r);font-size:12px;color:var(--sub)}
 .side .ward b{color:var(--text);display:block;font-size:13px}
 .side .wkbox{margin-top:auto;display:flex;flex-direction:column;gap:6px}
+.wkbox:not(:empty){margin-bottom:6px}
+.nav-adv{font-size:12.5px}
+.adv{max-width:920px}
+.adv h3{font-size:14px;margin:18px 0 6px;color:var(--text)}
+.adv p,.adv li{font-size:13px;line-height:1.75;color:var(--sub)}
+.adv ul,.adv ol{margin:4px 0 0;padding-left:20px}
+.adv b{color:var(--text)}
+.advgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px;margin-top:10px}
+.advbox{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;background:#fff}
+.advbox .h{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--text);font-size:13.5px}
+.advbox .tag{font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--line2);color:var(--sub)}
+.advbox ol,.advbox ul{margin-top:6px}
+.advbox .warn{margin-top:6px;font-size:12px;color:var(--warn)}
 .wkst{display:flex;flex-direction:column;font-size:11.5px;padding:8px 10px;border-radius:var(--r);border:1px solid var(--line);min-width:0}
 .wkst b{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wkst.ok span{color:var(--ok)}.wkst.warn span{color:var(--warn)}.wkst.err span{color:var(--err)}
@@ -477,6 +490,7 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
     <div class="sep"></div>
     <button class="nav" id="openWiz"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2l1.8 4.2L16 8l-4.2 1.8L10 14l-1.8-4.2L4 8l4.2-1.8z"/><path d="M15 13l.8 1.9L18 16l-2.2.9L15 19l-.8-2.1L12 16l2.2-1.1z"/></svg>자동 생성</button>
     <div class="wkbox" id="wkBox"></div>
+    <button class="nav nav-adv" data-go="adv"><svg class="ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg>고급</button>
   </aside>
 
   <main class="main">
@@ -503,6 +517,68 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
           <div id="fileInfo" style="margin-top:14px"></div>
         </div>
       <div class="dgrid" id="monthCards" style="margin-top:14px"></div>
+    </section>
+
+    <!-- ADVANCED (v0.16): 작업 파일 -->
+    <section class="screen" id="s-adv">
+      <div class="adv">
+      <div class="card" style="padding:16px 18px" id="wkCard"></div>
+      <div class="card" style="padding:16px 18px;margin-top:14px">
+        <div class="h2">작업 파일이 뭔가요?</div>
+        <p style="margin-top:6px">근무표 메이커는 작업 내용을 <b>이 PC의 Chrome(또는 Edge) 안</b>에 저장해요. 그래서 아래 경우에는 내용이 사라지거나 보이지 않아요.</p>
+        <ul>
+          <li>Chrome 인터넷 사용 기록 삭제에서 <b>'쿠키 및 기타 사이트 데이터'</b>를 지웠을 때 ('캐시된 이미지 및 파일'만 지우면 괜찮아요)</li>
+          <li>PC를 초기화했거나, 매일 초기화되는 공용 PC일 때</li>
+          <li>다른 PC, 다른 브라우저, 시크릿 창에서 열었을 때</li>
+        </ul>
+        <p style="margin-top:8px"><b>작업 파일</b>은 규칙·인력·연 엑셀·작업 중인 근무표·신청 목록을 통째로 담는 파일(.json) 하나예요. 한 번 만들어 두면 바뀔 때마다 그 파일에 자동 저장되고, 내용이 사라져도 그 파일을 열면 그대로 이어져요.</p>
+        <h3>꼭 만들어야 하나요?</h3>
+        <p>아니요. <b>기준서 파일</b>과 <b>마지막으로 '엑셀 내보내기' 한 근무표 엑셀</b>만 있으면, 어느 PC에서든 홈에서 두 파일을 다시 올려 이어서 할 수 있어요. 바뀐 근무·신청 칸(노란색)·새로 만든 달은 내보낸 엑셀에 들어 있어요.</p>
+        <p>다만 <b>대기·거절한 신청 기록</b>과 <b>내보내기 전에 하던 작업</b>은 엑셀에 들어가지 않아요. 이것까지 잃지 않으려면 작업 파일을 만들어 두세요.</p>
+      </div>
+      <div class="card" style="padding:16px 18px;margin-top:14px">
+        <div class="h2">어디에 만들까요? 저장 위치별 방법</div>
+        <p class="muted" style="font-size:12px;margin:4px 0 0">위 칸의 <b>작업 파일 만들기</b>를 누르면 저장 창이 떠요. 그 창에서 고르는 위치에 따라 쓰는 방법이 달라요.</p>
+        <div class="advgrid">
+          <div class="advbox"><div class="h">구글 드라이브 폴더<span class="tag">여러 PC에서 쓸 때 추천</span></div>
+            <p style="margin:4px 0 0;font-size:12px">PC에 <b>Google Drive 프로그램(PC용 Google Drive)</b>이 설치돼 있어야 해요. 탐색기에 'Google Drive' 또는 'G:·H: 내 드라이브'가 보이면 설치된 거예요.</p>
+            <ol>
+              <li><b>작업 파일 만들기</b> → 저장 창 왼쪽에서 <b>Google Drive(내 드라이브)</b> 안의 폴더를 골라 저장</li>
+              <li>다른 PC에서는 그 PC에도 Google Drive 프로그램이 있으면 <b>작업 파일 열기</b> → 같은 파일 선택</li>
+            </ol>
+            <div class="warn">PC를 바꿀 때는 드라이브 동기화가 끝난 뒤 여세요. 한 번에 한 PC에서만 쓰세요.</div></div>
+          <div class="advbox"><div class="h">구글 드라이브 (프로그램이 없는 PC)<span class="tag">병원 PC 등</span></div>
+            <ol>
+              <li>drive.google.com에 들어가 작업 파일(.json)을 <b>다운로드</b></li>
+              <li><b>작업 파일 열기</b> → 다운로드 폴더의 그 파일 선택 → 작업하면 그 파일에 자동 저장</li>
+              <li>끝나면 drive.google.com의 같은 폴더에 그 파일을 다시 <b>업로드</b> → '<b>기존 파일 바꾸기</b>' 선택</li>
+            </ol>
+            <div class="warn">공용 PC라면 업로드한 뒤 다운로드 폴더의 파일을 지우세요. 직원 이름과 근무가 들어 있어요.</div></div>
+          <div class="advbox"><div class="h">USB<span class="tag">드라이브를 못 쓸 때</span></div>
+            <ol>
+              <li>USB를 꽂고 <b>작업 파일 만들기</b> → 저장 창 왼쪽에서 <b>USB 드라이브</b>를 골라 저장</li>
+              <li>다른 PC에서는 USB를 꽂고 <b>작업 파일 열기</b> → USB 안의 파일 선택</li>
+              <li>USB를 뺄 때는 왼쪽 아래가 <b>'자동 저장됨'</b>인지 보고 빼세요</li>
+            </ol>
+            <div class="warn">저장 중에 빼면 파일이 망가질 수 있어요. 잃어버리면 개인정보가 함께 나가요. 병원 PC가 USB를 막아 두었는지 먼저 확인하세요.</div></div>
+          <div class="advbox"><div class="h">이 PC 폴더 (문서·바탕화면)<span class="tag">이 PC에서만 쓸 때</span></div>
+            <ol>
+              <li><b>작업 파일 만들기</b> → <b>문서</b> 같은 폴더에 저장</li>
+              <li>Chrome 데이터가 지워져도 이 파일을 <b>작업 파일 열기</b>로 열면 이어져요</li>
+            </ol>
+            <div class="warn">PC가 고장 나거나 초기화되면 같이 사라져요. 가끔 <b>사본 내려받기</b>로 한 부 더 보관하세요.</div></div>
+        </div>
+      </div>
+      <div class="card" style="padding:16px 18px;margin-top:14px">
+        <div class="h2">자주 묻는 것</div>
+        <h3>'이어서 쓰기' 버튼이 떠요</h3>
+        <p>Chrome을 껐다 켜면 작업 파일에 저장해도 되는지 다시 물어봐요. <b>이어서 쓰기</b>를 누르고, 뜨는 창에서 <b>허용</b>(파일 수정 허용)을 누르면 다시 자동 저장돼요.</p>
+        <h3>'다른 곳에서 먼저 저장했어요'가 떠요</h3>
+        <p>같은 작업 파일을 다른 PC(또는 다른 창)에서 먼저 저장했어요. 섞이지 않게 자동 저장을 멈춘 거예요. 다른 PC에서 한 작업이 맞으면 <b>파일 내용 불러오기</b>, 이 PC에서 한 작업이 맞으면 <b>이 PC 내용으로 덮어쓰기</b>를 누르세요.</p>
+        <h3>작업 파일을 그만 쓰고 싶어요</h3>
+        <p><b>연결 끊기</b>를 누르면 이 PC에서는 더 이상 저장하지 않아요. 파일은 지워지지 않아요.</p>
+      </div>
+      </div>
     </section>
 
     <!-- GRID -->
@@ -1753,7 +1829,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.15';
+const MAKER_VER = 'v0.16';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1937,7 +2013,7 @@ const WK = (() => {
     if (typeof ST !== 'undefined' && ST.screen === 'home' && $('#todoList')) try { renderTodo(); } catch (e) { }
     const [lv, txt] = statusLine();
     const box = $('#wkBox');
-    if (box) box.innerHTML = `<div class="wkst ${lv}"><b>${meta ? esc(meta.name) : '작업 파일'}</b><span>${txt}</span></div>` +
+    if (box) box.innerHTML = !meta ? '' : `<div class="wkst ${lv}"><b>${meta ? esc(meta.name) : '작업 파일'}</b><span>${txt}</span></div>` +
       (state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
     const card = $('#wkCard'); if (!card) return;
     let h = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">작업 파일</span><span class="wkst ${lv}" style="flex-direction:row;gap:8px"><b>${meta ? esc(meta.name) : ''}</b><span>${txt}</span></span><span style="flex:1"></span>`;
@@ -1947,7 +2023,7 @@ const WK = (() => {
     h += '</div>';
     if (state === 'conflict') h += `<div class="banner" style="margin-top:10px">다른 PC(또는 다른 창)에서 <b>${esc(meta.name)}</b>을 먼저 저장했어요. 이 PC에서 바꾼 내용과 섞이지 않게 자동 저장을 멈췄어요.
       <div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm pri" id="wkLoad">파일 내용 불러오기 (이 PC 변경은 버림)</button><button class="btn sm" id="wkKeep">이 PC 내용으로 덮어쓰기</button></div></div>`;
-    else if (!meta && state !== 'nofs') h += `<p class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.6">지금은 이 PC의 Chrome에만 저장돼요. <b>작업 파일</b>을 Google Drive 폴더에 만들어 두면 규칙·인력·연 엑셀·작업 중인 근무표가 그 파일에 자동 저장돼요. Chrome 데이터를 지우거나 PC를 바꿔도 작업 파일을 열면 그대로 이어져요.</p>`;
+    else if (!meta && state !== 'nofs') h += `<p class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.6">지금은 이 PC의 Chrome에만 저장돼요. 꼭 만들 필요는 없어요. 아래 설명을 보고 필요할 때 만들어 두세요.</p>`;
     else if (state === 'nofs') h += `<p class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.6">이 브라우저는 파일에 바로 저장하는 기능이 없어요. Chrome이나 Edge로 열면 자동 저장돼요. 여기서는 끝낼 때 '작업 파일 내려받기'로 저장해 두세요.</p>`;
     else h += `<p class="faint" style="font-size:11.5px;margin:6px 0 0">한 번에 한 PC에서만 열어 쓰세요. PC를 바꿀 때는 Drive 동기화가 끝난 뒤 열어요.</p>`;
     card.innerHTML = h;
@@ -1963,7 +2039,7 @@ const WK = (() => {
       if (t.id === 'wkLoad') loadFromFile();
       if (t.id === 'wkKeep') keepLocal();
       if (t.id === 'wkOff') disconnect();
-      if (t.id === 'wkGo') { ST.todoSetupOpen = true; go('home'); }
+      if (t.id === 'wkGo') go('adv');
     });
     document.addEventListener('change', e => { if (e.target.id === 'rfName') renderReqForm(); });
     document.addEventListener('change', e => { if (e.target.id === 'wkIn') { const f = e.target.files[0]; if (f) openFromInput(f); e.target.value = ''; } });
@@ -2148,7 +2224,7 @@ function renderHistory() {
 }
 
 /* ---------- 화면 전환 ---------- */
-const TITLES = { home: '홈', grid: '근무표', req: '신청 오프', staff: '인력', rules: '규칙·설정', stats: '통계·균등', cal: '개인 달력' };
+const TITLES = { home: '홈', grid: '근무표', req: '신청 오프', staff: '인력', rules: '규칙·설정', stats: '통계·균등', cal: '개인 달력', adv: '고급 · 작업 파일' };
 // 화면 잠금 (v0.11.9): 규칙·설정은 기준서만 있으면, 근무표·신청 오프·인력·개인 달력·통계·균등·자동 생성은 기준서와 근무표 엑셀이 모두 있어야 열림
 // 홈 '직접 넣기'로만 기준서 없이 규칙·설정을 열 수 있음
 const GUIDE_SCREENS = ['rules'], FILE_SCREENS = ['grid', 'req', 'staff', 'cal', 'stats'];
@@ -2175,6 +2251,7 @@ function renderAll() {
   if (ST.screen === 'rules') renderRules();
   if (ST.screen === 'stats') renderStats();
   if (ST.screen === 'cal') renderPCal();
+  if (ST.screen === 'adv') WK.render();
 }
 function monthLabel(s) { const [y, m] = s.split('.'); return `${y}년 ${+m}월`; }
 function renderTop() {
@@ -2218,26 +2295,23 @@ function renderHome() {
       <div style="display:flex;gap:6px;margin-top:12px"><button class="btn sm pri" id="mkNext">다음 달 만들기</button></div></div>` : '');
   renderTodo();
 }
-// 지금 할 일 (v0.8): 처음 설정 4단계(병동 이름 → 작업 파일 → 기준서 → 엑셀) + 이 달 할 일. 끝난 일은 '완료'로 표시
+// 지금 할 일 (v0.8, v0.16 수정): 처음 설정 3단계(병동 이름 → 기준서 → 엑셀) + 이 달 할 일. 끝난 일은 '완료'로 표시
+// 작업 파일은 v0.16부터 '고급' 화면. 연결된 작업 파일에 문제(권한·충돌·오류)가 있을 때만 홈에 나옴
 function setupSteps() {
   const ws = WK.state, wm = WK.meta, ed = ST.todoEdit;
   const ward = { t: '병동 이름 넣기', d: '인쇄 제목과 내보내는 파일 이름에 쓰여요.', done: !!CFG.ward, dt: CFG.ward, btns: [['ward', '입력']], edit: [['ward', '수정']] };
-  let work;
-  if (ws === 'nofs') work = { t: '작업 파일', d: '이 브라우저는 자동 저장이 안 돼요. Chrome이나 Edge로 열면 자동 저장돼요. 여기서는 끝낼 때 \'내려받기\'로 저장해 두세요.', skip: true, btns: [['', '내려받기', 'wkDown'], ['', '열기', 'wkOpen']] };
-  else if (!wm) work = { t: '작업 파일 만들기', d: '작업 내용이 자동 저장될 파일을 정해요 (Google Drive 폴더나 이 PC 폴더). 이미 있으면 \'열기\'로 이어서 써요.', btns: [['', '만들기', 'wkCreate'], ['', '열기', 'wkOpen']] };
-  else {
+  // v0.16: 작업 파일은 '고급' 화면으로 옮김. 홈에는 이미 연결한 작업 파일에 손볼 일이 있을 때만 보여 줌
+  let work = null;
+  if (wm && ws !== 'nofs') {
     const [lv, txt] = WK.statusLine();
-    if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · 브라우저를 다시 열어서 저장 허용이 필요해요.', btns: [['', '이어서 쓰기', 'wkResume'], ['', '다른 파일 열기', 'wkOpen']] };
+    if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · Chrome을 다시 열어서 저장 허용이 필요해요. 누르고 \'허용\'을 눌러 주세요.', btns: [['', '이어서 쓰기', 'wkResume'], ['adv', '고급에서 보기']] };
     else if (ws === 'conflict') work = { t: '작업 파일 충돌 해결', d: `다른 PC(또는 다른 창)에서 ${wm.name}을 먼저 저장했어요. 섞이지 않게 자동 저장을 멈췄어요.`, btns: [['', '파일 내용 불러오기 (이 PC 변경은 버림)', 'wkLoad'], ['', '이 PC 내용으로 덮어쓰기', 'wkKeep']] };
-    else if (lv === 'err') work = { t: '작업 파일 확인', d: wm.name + ' · ' + txt, btns: [['', '다른 파일 열기', 'wkOpen'], ['', '연결 끊기', 'wkOff']] };
-    else work = { t: '작업 파일 만들기', done: true, dt: wm.name + ' · ' + txt, edit: [['', '수정', '', 'work']],
-      editing: ed === 'work', editBtns: [['', '다른 작업 파일 열기', 'wkOpen'], ['', '사본 내려받기', 'wkDown'], ['', '연결 끊기', 'wkOff'], ['editClose', '닫기']],
-      editNote: '한 번에 한 PC에서만 열어 쓰세요. PC를 바꿀 때는 Drive 동기화가 끝난 뒤 열어요.' };
+    else if (lv === 'err') work = { t: '작업 파일 확인', d: wm.name + ' · ' + txt, btns: [['adv', '고급에서 보기']] };
   }
-  return [ward, work,
+  return [ward].concat(work ? [work] : []).concat([
     { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rulesManual', '직접 넣기']].concat((() => { try { return localStorage.getItem(NS + '.cfgBeforeReset') ? [['guideUndo', '삭제 되돌리기']] : []; } catch (e) { return []; } })()), edit: [['guideUp', '다시 올리기'], ['guideDel', '삭제']] },
     { t: '근무표 엑셀 열기', d: '월별 시트(예: 2027.02)가 있는 근무표 엑셀을 열어요. 원본은 바뀌지 않아요.', done: !!ST.file, dt: ST.file && ST.file.name, btns: [['xls', '열기']], edit: [['xls', '다른 엑셀 열기'], ['fileDel', '삭제']] },
-  ];
+  ]);
 }
 function todoKey() { return ST.file && ST.sheet ? ST.file.name + '|' + ST.sheet : ''; }
 function todoMarks() { const k = todoKey(); return (k && ((CFG.ui || {}).todo || {})[k]) || {}; }
@@ -2256,7 +2330,7 @@ function monthSteps() {
     { t: '자동 생성', d: `빈 칸 ${empty}개를 규칙에 맞게 채워요. 후보 3개 중에서 고릅니다.`, done: !empty, dt: '빈 칸 없음', btns: [['gen', '열기']] },
     { t: '오류 확인', d: empty ? '자동 생성으로 빈 칸을 채운 뒤에 확인해요.' : `필수 규칙 오류 ${e}건. 근무표 화면 오른쪽 검증 결과에서 눌러 위치로 이동해요.`, done: !empty && !e, dt: '필수 규칙 오류 0건', btns: [['grid', '열기']] },
     { t: '공휴일·인원 기준 확인', d: '규칙·설정 화면에서 이 달 공휴일과 인원 기준이 맞는지 봐 주세요.', done: !!md.rules, dt: '확인했어요', btns: [['rules', '열기']], mark: 'rules' },
-    { t: '엑셀 내보내기', d: '원본은 그대로 두고 새 파일로 저장해요.' + (nv ? ' 새로 만든 달은 시트로 추가돼요.' : ''), done: !!md.export, dt: md.export ? md.export + ' 내보냄' : '', btns: [['export', '내보내기']], mark: 'export' },
+    { t: '엑셀 내보내기', d: '원본은 그대로 두고 새 파일로 저장해요. 이 파일이 저장본이에요. 다음에 이어서 할 때는 홈에서 이 엑셀을 열면 돼요.' + (nv ? ' 새로 만든 달은 시트로 추가돼요.' : ''), done: !!md.export, dt: md.export ? md.export + ' 내보냄' : '', btns: [['export', '내보내기']], mark: 'export' },
   ];
 }
 function todoBtn(b, pri) {
@@ -2283,7 +2357,7 @@ function renderTodo() {
   const su = setupSteps(), suDone = su.every(x => x.done || x.skip);
   const ms = ST.file && ST.grid ? monthSteps() : [];
   let h = '';
-  if (suDone && !ST.todoSetupOpen) h += `<div class="setupdone"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg><b>처음 설정 완료</b><span class="faint">병동 이름 · 작업 파일 · 기준서 · 엑셀</span><span style="flex:1"></span><button class="btn sm" data-todo="setupOpen">설정 보기·수정</button></div>`;
+  if (suDone && !ST.todoSetupOpen) h += `<div class="setupdone"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg><b>처음 설정 완료</b><span class="faint">병동 이름 · 기준서 · 엑셀</span><span style="flex:1"></span><button class="btn sm" data-todo="setupOpen">설정 보기·수정</button></div>`;
   else h += todoHTML(su, 0) + (suDone ? '<div style="text-align:right;padding:4px 0 8px"><button class="lnk" data-todo="setupClose">접기</button></div>' : '');
   if (ms.length) h += `<div class="tdsub">${monthLabel(ST.sheet)} 할 일</div>` + todoHTML(ms, 0, !suDone);
   el.innerHTML = h;
