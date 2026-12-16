@@ -132,7 +132,7 @@ table.grid{border-collapse:separate;border-spacing:0;font-variant-numeric:tabula
 .grid tr.grpstart td{border-top:1px solid #d0d5dd}
 .grid tr.dim td:not(.c-name):not(.c-grp){opacity:.35}
 .gtag{font-size:10.5px;font-weight:700;border-radius:4px;padding:1px 5px}
-.gtag.A{background:#eceef2;color:#101828}.gtag.B{background:transparent;color:#667085;border:1px solid #e4e7ec}.gtag.M{background:transparent;color:#667085;border:1px solid #e4e7ec}
+.gtag.A{background:#eceef2;color:#101828}.gtag.B{background:transparent;color:#667085;border:1px solid #e4e7ec}.gtag.M{background:transparent;color:#667085;border:1px solid #e4e7ec}.gtag.X{background:#eef4ff;color:#3538cd}
 .cell{position:relative;cursor:pointer;user-select:none;font-weight:700}
 .cell:hover{outline:2px solid #98a2b3;outline-offset:-2px}
 .cell.D{background:var(--d-bg);color:var(--d)}
@@ -1006,7 +1006,8 @@ const Engine = (() => {
     expandCR(cfg.customRules).forEach(r => {
       if (r.off || r.lv === 'off' || r.type === 'memo') return;
       const sev = r.lv === 'hard' ? 'error' : 'warn';
-      const who = r.who === 'A' || r.who === 'B' ? P.map((p, i) => i).filter(i => !P[i].locked && P[i].countStaff && P[i].group === r.who) : r.who && r.who !== 'all' ? P.map((p, i) => i).filter(i => P[i].name === r.who) : P.map((p, i) => i).filter(i => !P[i].locked && P[i].countStaff);
+      const gw = typeof r.who === 'string' && r.who.startsWith('g:') ? r.who.slice(2) : (r.who === 'A' || r.who === 'B') ? r.who : null;
+      const who = gw ? P.map((p, i) => i).filter(i => !P[i].locked && P[i].countStaff && P[i].group === gw) : r.who && r.who !== 'all' ? P.map((p, i) => i).filter(i => P[i].name === r.who) : P.map((p, i) => i).filter(i => !P[i].locked && P[i].countStaff);
       const offLike = c => !isEmpty(c) && !isWork(c);
       const mt = (c, w) => w === 'OFF' ? offLike(c) : c === w;
       if (r.type === 'forbidSeq') who.forEach(pi => {
@@ -1020,6 +1021,10 @@ const Engine = (() => {
         if (r.op === 'min') { if (!p.cells.some(isEmpty) && n < r.max) add(r.id, sev, pi, null, `${p.name} ${lbl} ${n}개 (최소 ${r.max})`); }
         else if (n > r.max) add(r.id, sev, pi, null, `${p.name} ${lbl} ${n}개 (최대 ${r.max})`, p.cells.map((c, d) => hit(c, d) ? [pi, d] : null).filter(Boolean));
       });
+      if (r.type === 'groupCount' && r.grp) { const gm = P.map((p, i) => i).filter(i => P[i].group === r.grp && P[i].countStaff), shs = !r.shift || r.shift === 'any' ? ['D', 'E', 'N'] : [r.shift], gl = r.grp === 'A' ? 'A그룹' : r.grp;
+        M.days.forEach((day, d) => { const we = day.dow === 0 || day.dow === 6 || day.hol; if ((r.days === 'weekend' && !we) || (r.days === 'weekday' && we)) return;
+          shs.forEach(s => { if (day.req && day.req[s] === 0) return; const have = M.counts && M.counts[d] ? M.counts[d][s] : 0, mem = gm.filter(i => P[i].cells[d] === s), n = mem.length;
+            if (r.op === 'max' ? n > (+r.n || 0) : (have > 0 && n < (+r.n || 0))) add(r.id, sev, null, d, `${day.d}일 ${s}에 ${gl} ${n}명 (${r.op === 'max' ? '최대' : '최소'} ${r.n}명)`, mem.map(i => [i, d])); }); }); }
       if (r.type === 'pair') { const a = P.findIndex(p => p.name === r.a), b = P.findIndex(p => p.name === r.b); if (a >= 0 && b >= 0) for (let d = 0; d < T; d++) { const x = P[a].cells[d]; if (isShift(x) && P[b].cells[d] !== x && !isEmpty(P[b].cells[d])) add(r.id, sev, a, d, `${dd(M, d)} ${r.a} ${x} 때 ${r.b}가 같은 근무 아님`, [[a, d], [b, d]]); } }
       if (r.type === 'notTogether') { const a = P.findIndex(p => p.name === r.a), b = P.findIndex(p => p.name === r.b); if (a >= 0 && b >= 0) for (let d = 0; d < T; d++) { const x = P[a].cells[d]; if (isShift(x) && x === P[b].cells[d] && (!r.shift || r.shift === 'any' || r.shift === x)) add(r.id, sev, b, d, `${dd(M, d)} ${r.a}·${r.b} 같은 ${x}`, [[a, d], [b, d]]); } }
       if (r.type === 'handover') { /* avoidHandover 와 같은 방식 */
@@ -1076,7 +1081,8 @@ const LS = (() => {
     persons.forEach((p, i) => {
       p.seqBan = []; p.cntMax = []; p.gapBan = []; p.dayBan = [];
       cr.forEach(r => {
-        const applies = !r.who || r.who === 'all' ? p.mod : r.who === 'A' || r.who === 'B' ? (p.mod && (M.persons[i].group === r.who)) : p.name === r.who;
+        const gw = typeof r.who === 'string' && r.who.startsWith('g:') ? r.who.slice(2) : (r.who === 'A' || r.who === 'B') ? r.who : null;
+        const applies = !r.who || r.who === 'all' ? p.mod : gw ? (p.mod && (M.persons[i].group === gw)) : p.name === r.who;
         if (!applies) return;
         const w = r.lv === 'hard' ? -1 : (r.weight || 5);
         if (r.type === 'forbidSeq') { if (r.gap) p.gapBan.push([C2T(r.a), C2T(r.b), w]); else p.seqBan.push([C2T(r.a), C2T(r.b), w]); }
@@ -1091,7 +1097,8 @@ const LS = (() => {
     const pairs = cr.filter(r => r.type === 'pair').map(r => [idx(r.a), idx(r.b), r.lv === 'hard' ? -1 : (r.weight || 5)]).filter(x => x[0] >= 0 && x[1] >= 0);
     const together = cr.filter(r => r.type === 'notTogether').map(r => [idx(r.a), idx(r.b), r.shift && r.shift !== 'any' ? C2T(r.shift) : -1, r.lv === 'hard' ? -1 : (r.weight || 5)]).filter(x => x[0] >= 0 && x[1] >= 0);
     const ho = [...(cfg.avoidHandover || []), ...cr.filter(r => r.type === 'handover')].map(h => [M.persons.findIndex(p => p.name === h.from), M.persons.findIndex(p => p.name === h.to)]).filter(([a, b]) => a >= 0 && b >= 0);
-    return { T, persons, days, prevDow, weeks, ho, together, pairs, HL, L: { maxN: L.maxNightPerMonth || 7, maxRun: L.maxConsecutiveWork || 5, ratio: L.maxDERatio || 0.7, longOff: L.minLongOffDays || 3 }, W };
+    const grpRules = cr.filter(r => r.type === 'groupCount' && r.grp).map(r => ({ mem: M.persons.map((p, i) => i).filter(i => M.persons[i].group === r.grp && persons[i].staff), t: !r.shift || r.shift === 'any' ? -1 : C2T(r.shift), max: r.op === 'max', n: +r.n || 0, w: r.lv === 'hard' ? -1 : (r.weight || 5), dm: M.days.map(dy => { const we = dy.dow === 0 || dy.dow === 6 || dy.hol; return r.days === 'weekend' ? (we ? 1 : 0) : r.days === 'weekday' ? (we ? 0 : 1) : 1; }) })).filter(g => g.mem.length);
+    return { T, persons, days, prevDow, weeks, ho, together, pairs, grpRules, HL, L: { maxN: L.maxNightPerMonth || 7, maxRun: L.maxConsecutiveWork || 5, ratio: L.maxDERatio || 0.7, longOff: L.minLongOffDays || 3 }, W };
   }
   // 선호 메모 해석: D/E/N(데이/이브닝/나이트) + 선호/지양 등. 결과 키: Dpref Epref Npref Davoid Eavoid Navoid long short Drun4 noN3 noEN weekendOff lessD lessE lessN
   const SHW = { D: '(?:데이|D)', E: '(?:이브닝|이브|E)', N: '(?:나이트|N)' };
@@ -1311,6 +1318,7 @@ const LS = (() => {
       }
       for (const [a, b, w] of (S.pairs || [])) { const x = type[a][d]; if (x <= TN && type[b][d] !== x) c += w < 0 ? HARD : w; }
       for (const [a, b, s, w] of (S.together || [])) { const x = type[a][d]; if (x <= TN && x === type[b][d] && (s < 0 || s === x)) c += w < 0 ? HARD : w; }
+      for (const g of (S.grpRules || [])) { if (!g.dm[d]) continue; for (let s = 0; s < 3; s++) { if ((g.t >= 0 && g.t !== s) || !(S.days[d].req[s] > 0)) continue; let n = 0; for (const i of g.mem) if (type[i][d] === s) n++; const bad = g.max ? n - g.n : g.n - n; if (bad > 0) c += bad * (g.w < 0 ? H04 : g.w); } }
       return c;
     }
     const bal = []; for (let i = 0; i < NP; i++) if (P[i].mod && P[i].balance) bal.push(i);
@@ -1327,7 +1335,7 @@ const LS = (() => {
     let bestType = type.map(a => a.slice());
     // 이동 후보: 자유로운 사람 목록 (날짜별)
     const freeBy = []; for (let d = 0; d < T; d++) { const a = []; for (let i = 0; i < NP; i++) if (free(i, d)) a.push(i); freeBy.push(a); }
-    const hoSet = new Set(); S.ho.forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); }); (S.together || []).forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); }); (S.pairs || []).forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); });
+    const hoSet = new Set(); S.ho.forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); }); (S.together || []).forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); }); (S.pairs || []).forEach(([a, b]) => { hoSet.add(a); hoSet.add(b); }); (S.grpRules || []).forEach(g => g.mem.forEach(i => hoSet.add(i)));
     const T0 = opt.temp0 || 40, T1 = opt.temp1 || 0.3;
     let it = 0, temp = T0, accepted = 0;
     const canTake = (i, d, t) => t === TO || (P[i].shiftMask[t] && !(t === TN && noN[i][d]));
@@ -1807,7 +1815,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.6';
+const MAKER_VER = 'v0.17.7';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2594,6 +2602,8 @@ function renderGrid() {
   if (!ST.raw) { box.innerHTML = '<div class="empty" style="padding:40px">홈에서 엑셀 파일을 먼저 열어 주세요.</div>'; $('#summary').innerHTML = ''; $('#issues').innerHTML = ''; renderCell(); renderHistory(); return; }
   const M = ST.M, T = ST.raw.T, prs = P();
   const fs2 = focusSet();
+  { const gs = [...new Set(M.persons.filter((p, i) => !isRemoved(i)).map(p => p.group).filter(g => g && !['A', 'B', 'M'].includes(g)))], seg = $('#grpSeg'), key = gs.join('|');
+    if (seg && seg.dataset.k !== key) { seg.dataset.k = key; if (ST.grp && !['all', 'A', 'B'].includes(ST.grp) && !gs.includes(ST.grp)) ST.grp = 'all'; seg.innerHTML = [['all', '전체'], ['A', 'A그룹'], ...gs.map(g => [g, g]), ['B', '일반']].map(([k, l]) => `<button data-g="${esc(k)}" class="${(ST.grp || 'all') === k ? 'on' : ''}">${esc(l)}</button>`).join(''); } }
   const ui = CFG.ui || {};
   $('.ed-wrap').classList.toggle('rp-off', !!ui.rpOff);
   $('#rpToggle').textContent = ui.rpOff ? '오른쪽 패널 펼치기' : '오른쪽 패널 접기';
@@ -2611,7 +2621,7 @@ function renderGrid() {
     const mp = M.persons[i], sc = staffCfg(p.name) || {};
     const g = mp.group, show = ST.grp === 'all' || ST.grp === g || g === 'M';
     h += `<tr class="${prevG && prevG !== g ? 'grpstart' : ''} ${show ? '' : 'dim'} ${ST.sel && ST.sel.i === i ? 'selrow' : ''}">`; prevG = g;
-    h += `<td class="c-name ${fs2 && fs2.rows.has(i) ? 'fc' : ''}" title="${esc(sc.pref || '')}">${esc(p.name)}${sc.locked ? ' <span class="faint" style="font-weight:500;font-size:10.5px" title="수정금지 행(H02)">고정</span>' : ''}${p.inRange === false ? ' <span class="faint" style="font-size:10.5px">제외</span>' : ''}</td><td class="c-grp"><span class="gtag ${g}">${g === 'M' ? '파트장' : g === 'A' ? 'A' : '일반'}</span></td>`;
+    h += `<td class="c-name ${fs2 && fs2.rows.has(i) ? 'fc' : ''}" title="${esc(sc.pref || '')}">${esc(p.name)}${sc.locked ? ' <span class="faint" style="font-weight:500;font-size:10.5px" title="수정금지 행(H02)">고정</span>' : ''}${p.inRange === false ? ' <span class="faint" style="font-size:10.5px">제외</span>' : ''}</td><td class="c-grp"><span class="gtag ${['A', 'B', 'M'].includes(g) ? g : 'X'}">${g === 'M' ? '파트장' : g === 'A' ? 'A' : g === 'B' ? '일반' : esc(g)}</span></td>`;
     if (!hidePrev) p.prev.forEach((c, k) => { h += `<td class="cell histc hist ${c ? cellCls(c) : ''} ${M.prevDays[k].dow === 1 ? 'wkstart' : ''}">${esc(c)}</td>`; });
     for (let d = 0; d < T; d++) {
       const c = ST.grid[i][d] || '', k = i + ',' + d, sev = ST.cellSev[k];
@@ -2967,7 +2977,7 @@ function renderStaff() {
   if (!ST.raw) { // 근무표 엑셀 없이: 기준서에 있는 인력만 보여 줌 (고치기·추가는 엑셀을 연 뒤)
     const list = (CFG.staff || []).filter(s => !s.removedFrom).sort((a, b) => (a.row || 999) - (b.row || 999));
     $('#staffTitle').textContent = `인력 ${list.length}명`; $('#staffAdd').style.display = 'none'; $('#staffForm').innerHTML = '';
-    $('#staffTbl').innerHTML = list.length ? '<thead><tr><th>이름</th><th>그룹</th><th>수정금지</th><th>가능 근무</th><th>G 없음</th><th>선호 메모</th></tr></thead><tbody>' + list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${s.role === '파트장' ? '파트장(집계 제외)' : s.group === 'A' ? 'A그룹' : '일반'}</td><td>${s.locked ? '금지' : ''}</td><td>${esc((s.shifts || ['D', 'E', 'N']).join(' '))}</td><td>${s.noG ? '✓' : ''}</td><td class="muted">${esc(s.pref || '')}</td></tr>`).join('') + '</tbody>' : '<tr><td class="empty">기준서에 인력 정보가 없어요.</td></tr>';
+    $('#staffTbl').innerHTML = list.length ? '<thead><tr><th>이름</th><th>그룹</th><th>수정금지</th><th>가능 근무</th><th>G 없음</th><th>선호 메모</th></tr></thead><tbody>' + list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${s.role === '파트장' ? '파트장(집계 제외)' : esc(grpLabel(s.group))}</td><td>${s.locked ? '금지' : ''}</td><td>${esc((s.shifts || ['D', 'E', 'N']).join(' '))}</td><td>${s.noG ? '✓' : ''}</td><td class="muted">${esc(s.pref || '')}</td></tr>`).join('') + '</tbody>' : '<tr><td class="empty">기준서에 인력 정보가 없어요.</td></tr>';
     $('#staffGone').innerHTML = '<p class="muted" style="font-size:12px;padding:10px 16px;margin:0;border-top:1px solid var(--line2)">기준서에 있는 인력이에요. 홈에서 근무표 엑셀을 열면 여기서 고치고 추가할 수 있어요.</p>';
     return;
   }
@@ -2978,9 +2988,9 @@ function renderStaff() {
   $('#staffTbl').innerHTML = `<thead><tr><th>행</th><th>이름</th><th>그룹</th><th>수정금지</th><th>가능 근무</th><th>G 없음</th><th>선호 메모</th><th>균등화</th><th></th></tr></thead><tbody>` +
     live.map(i => {
       const p = P()[i], s = staffCfg(p.name) || {}, sh = s.shifts || ['D', 'E', 'N'], mp = M.persons[i];
-      const grp = s.role === '파트장' ? 'M' : s.group === 'A' ? 'A' : 'B';
+      const grp = s.role === '파트장' ? 'M' : s.group || 'B';
       return `<tr data-si="${i}"><td class="faint">${p.row || '-'}</td><td><input type="text" data-f="name" value="${esc(p.name)}" style="width:84px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font-weight:600">${p.inRange === false ? ' <span class="faint">(집계 밖)</span>' : ''}${p.xname ? ` <span class="faint" title="엑셀에는 '${esc(p.xname)}'로 되어 있어요. 내보낼 때 이름 칸을 바꿔요.">엑셀: ${esc(p.xname)}</span>` : ''}</td>
-        <td><select data-f="grp"><option value="A" ${grp === 'A' ? 'selected' : ''}>A그룹</option><option value="B" ${grp === 'B' ? 'selected' : ''}>일반</option><option value="M" ${grp === 'M' ? 'selected' : ''}>파트장(집계 제외)</option></select></td>
+        <td><select data-f="grp"><option value="A" ${grp === 'A' ? 'selected' : ''}>A그룹</option>${[...new Set([...customGroups(), ...(grp !== 'A' && grp !== 'B' && grp !== 'M' ? [grp] : [])])].map(g => `<option value="${esc(g)}" ${grp === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="B" ${grp === 'B' ? 'selected' : ''}>일반</option><option value="M" ${grp === 'M' ? 'selected' : ''}>파트장(집계 제외)</option></select></td>
         <td><input type="checkbox" data-f="locked" ${s.locked ? 'checked' : ''}></td>
         <td>${['D', 'E', 'N'].map(x => `<label style="margin-right:6px"><input type="checkbox" data-f="sh" data-x="${x}" ${sh.includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}</td>
         <td><input type="checkbox" data-f="noG" ${s.noG ? 'checked' : ''}></td>
@@ -2990,7 +3000,7 @@ function renderStaff() {
     }).join('') + '</tbody>';
   const gone = (CFG.staff || []).filter(s => s.removedFrom);
   const pend = (CFG.staff || []).filter(s => s.added && !s.removedFrom && !P().some(p => p.name.trim() === s.name.trim()));
-  $('#staffGone').innerHTML = (pend.length ? `<div style="padding:12px 16px;border-top:1px solid var(--line2)"><b style="font-size:13px">추가한 인력 (다음 달부터)</b><p class="muted" style="font-size:12px;margin:2px 0 6px">이 달 엑셀에는 행이 없어요. 다음 달을 새로 만들면 빈 행(없으면 새 행)에 들어가요.</p>${pend.map(s => `<span class="badge" style="margin:0 6px 6px 0">${esc(s.name)} · ${s.group === 'A' ? 'A그룹' : '일반'} <button class="icb del" data-sundo="${esc(s.name)}" style="border:0;background:none;padding:0 0 0 4px" title="추가 취소">×</button></span>`).join('')}</div>` : '') +
+  $('#staffGone').innerHTML = (pend.length ? `<div style="padding:12px 16px;border-top:1px solid var(--line2)"><b style="font-size:13px">추가한 인력 (다음 달부터)</b><p class="muted" style="font-size:12px;margin:2px 0 6px">이 달 엑셀에는 행이 없어요. 다음 달을 새로 만들면 빈 행(없으면 새 행)에 들어가요.</p>${pend.map(s => `<span class="badge" style="margin:0 6px 6px 0">${esc(s.name)} · ${esc(grpLabel(s.group))} <button class="icb del" data-sundo="${esc(s.name)}" style="border:0;background:none;padding:0 0 0 4px" title="추가 취소">×</button></span>`).join('')}</div>` : '') +
     (gone.length ? `<div style="padding:12px 16px;border-top:1px solid var(--line2)"><b style="font-size:13px">삭제한 인력</b><p class="muted" style="font-size:12px;margin:2px 0 6px">표시한 달부터 근무표·인원 계산·생성에서 빠져요. 엑셀 행은 지우지 않아요.</p>${gone.map(s => `<span class="badge" style="margin:0 6px 6px 0">${esc(s.name)} · ${esc(s.removedFrom)}부터 <button class="btn sm" data-srest="${esc(s.name)}" style="margin-left:6px;padding:0 8px">되살리기</button></span>`).join('')}</div>` : '');
   renderStaffForm();
 }
@@ -3001,7 +3011,7 @@ function renderStaffForm() {
   f.innerHTML = `<div class="card" style="margin:0 16px 12px;padding:12px 14px;box-shadow:none;border:1.5px solid var(--brand)"><b style="font-size:13px">새 인력</b>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px">
     <label class="muted" style="font-size:12px">이름 ${inp('nsName', '이름', 100)}</label>
-    <label class="muted" style="font-size:12px">그룹 <select id="nsGrp"><option value="B">일반</option><option value="A">A그룹</option></select></label>
+    <label class="muted" style="font-size:12px">그룹 <select id="nsGrp"><option value="B">일반</option><option value="A">A그룹</option>${customGroups().map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label>
     <label class="muted" style="font-size:12px"><input type="checkbox" id="nsLock"> 수정금지</label>
     <span class="muted" style="font-size:12px">가능 근무 ${['D', 'E', 'N'].map(x => `<label style="margin-left:4px"><input type="checkbox" data-ns="${x}" checked> ${x}</label>`).join('')}</span>
     <label class="muted" style="font-size:12px"><input type="checkbox" id="nsNoG"> G 없음</label>
@@ -3019,7 +3029,7 @@ async function addStaff() {
   if (staffCfg(name) && !staffCfg(name).removedFrom) { toast('같은 이름이 이미 있어요'); return; }
   let s = staffCfg(name); if (s) { delete s.removedFrom; } else { s = { name }; CFG.staff.push(s); }
   s.added = ST.sheet || true;
-  if ($('#nsGrp').value === 'A') s.group = 'A'; else delete s.group;
+  if ($('#nsGrp').value !== 'B') s.group = $('#nsGrp').value; else delete s.group;
   if ($('#nsLock').checked) s.locked = true;
   const sh = $$('#staffForm [data-ns]').filter(x => x.checked).map(x => x.dataset.ns); if (sh.length && sh.length < 3) s.shifts = sh;
   if ($('#nsNoG').checked) s.noG = true;
@@ -3060,7 +3070,7 @@ function onStaffChange(e) {
   const i = +tr.dataset.si, p = P()[i]; const f = e.target.dataset.f;
   if (f === 'name') { renameStaff(i, e.target.value); return; }
   let s = staffCfg(p.name); if (!s) { s = { name: p.name.trim(), row: p.row }; CFG.staff.push(s); }
-  if (f === 'grp') { const v = e.target.value; delete s.role; if (v === 'A') s.group = 'A'; else delete s.group; if (v === 'M') { s.role = '파트장'; s.countInStaffing = false; } else delete s.countInStaffing; }
+  if (f === 'grp') { const v = e.target.value; delete s.role; if (v !== 'B' && v !== 'M') s.group = v; else delete s.group; if (v === 'M') { s.role = '파트장'; s.countInStaffing = false; } else delete s.countInStaffing; }
   if (f === 'locked') s.locked = e.target.checked;
   if (f === 'noG') s.noG = e.target.checked;
   if (f === 'pref') s.pref = e.target.value;
@@ -3202,7 +3212,10 @@ function fixLeaderD() {
 function rulesChanged(msg) { fixLeaderD(); if (msg && !/기준서를 초기화했어요|초기화 전 (규칙|설정)/.test(msg)) { try { localStorage.removeItem(NS + '.cfgBeforeReset'); } catch (e) { } } saveCfg(); revalidate(); renderAll(); if (msg) toast(msg + (ST.V ? ` · 다시 검사: 오류 ${ST.V.summary.error}, 경고 ${ST.V.summary.warn || 0}` : '')); }
 function delBtnConfirm(btn) { if (btn.classList.contains('confirm')) return true; btn.classList.add('confirm'); btn.textContent = '삭제'; clearTimeout(btn._t); btn._t = setTimeout(() => renderRules(), 2500); return false; }
 
-const whoName = w => !w || w === 'all' ? '전원' : w === 'A' ? 'A그룹' : w === 'B' ? '일반' : w;
+function grpLabel(g) { return g === 'A' ? 'A그룹' : g === 'M' ? '파트장' : !g || g === 'B' ? '일반' : g; }
+function customGroups(extra) { const set = new Set(); (CFG.staff || []).forEach(s => { if (!s.removedFrom && s.role !== '파트장' && s.group && s.group !== 'A' && s.group !== 'B') set.add(s.group); }); (extra || []).forEach(g => { if (g && g !== 'A' && g !== 'B') set.add(g); }); return [...set]; }
+let MEMO_GROUPS = [];
+const whoName = w => !w || w === 'all' ? '전원' : w === 'A' ? 'A그룹' : w === 'B' ? '일반' : String(w).startsWith('g:') ? String(w).slice(2) : w;
 const DOWS7 = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토'], [0, '일']];
 const CNT_OPTS = [['N', 'N 나이트'], ['D', 'D 데이'], ['E', 'E 이브닝'], ['W', '근무 전체 (D+E+N)'], ['WE', '주말·공휴일 근무'], ['OFF', 'OFF'], ['F', 'F 연차'], ['S', 'S 슬립']];
 // 메모 규칙 해석: 문장 -> 규칙 목록 (검사·생성에 사용)
@@ -3212,8 +3225,10 @@ function parseMemo(text) {
   let rest = t; const found = [];
   names.forEach(n => { const i = rest.indexOf(n); if (i >= 0) { found.push({ n, i }); rest = rest.slice(0, i) + ' '.repeat(n.length) + rest.slice(i + n.length); } });
   found.sort((a, b) => a.i - b.i); const ppl = found.map(f => f.n);
-  const who = ppl.length === 1 ? ppl[0] : /A\s*그룹/.test(rest) ? 'A' : /일반/.test(rest) ? 'B' : 'all';
-  if (/신규|첫\s*달|경력|임산|임신|수습|프셉|휴직|복직|남자|여자|남성|여성|연차\s*\d|년차/.test(t)) return [];
+  let grp = null; customGroups(MEMO_GROUPS).sort((a, b) => b.length - a.length).forEach(g => { const i = rest.indexOf(g); if (i >= 0) { if (!grp) grp = g; rest = rest.slice(0, i) + ' '.repeat(g.length) + rest.slice(i + g.length); } });
+  if (!grp && /A\s*그룹/.test(rest)) grp = 'A';
+  const who = ppl.length === 1 ? ppl[0] : grp && grp !== 'A' ? 'g:' + grp : /A\s*그룹/.test(rest) ? 'A' : /일반/.test(rest) ? 'B' : 'all';
+  if (/신규|첫\s*달|경력|임산|임신|수습|프셉|휴직|복직|남자|여자|남성|여성|연차\s*\d|년차/.test(rest)) return [];
   const explicitAll = /전원|모두|모든|누구도|다들|전체/.test(rest);
   const neg = /금지|안\s*됨|안\s*함|안\s*하|않|불가|말\s*것|빼|피하|피함|지양|없게|없도록|못\s*하|하지\s*마/.test(t);
   // 근무 코드 순서대로 뽑기 (이름은 지운 문장에서)
@@ -3225,6 +3240,11 @@ function parseMemo(text) {
   if (/주말/.test(rest)) dows.push(6, 0); if (/평일/.test(rest)) dows.push(1, 2, 3, 4, 5);
   dows = [...new Set(dows)];
   const num = (rest.match(/(\d+)\s*(개|번|회|일|일까지|개까지)?/) || [])[1];
+  // 0-1) 그룹 인원: 'B그룹은 N에 1명 이상', 'B그룹은 모든 근무에 2명 이하', 'A그룹 주말 D 2명 이상'
+  if (grp && ppl.length === 0 && /\d+\s*명/.test(rest) && !/\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\/\d{1,2}|20\d{2}\s*[-.]/.test(rest)) {
+    const n = +rest.match(/(\d+)\s*명/)[1], op = /이하|까지|최대|넘지|넘으면|초과/.test(rest) ? 'max' : 'min', days = /주말|토\s*[·,]?\s*일|공휴일/.test(rest) ? 'weekend' : /평일/.test(rest) ? 'weekday' : 'all';
+    return (shifts.length ? shifts : ['any']).map(s => ({ type: 'groupCount', grp, shift: s, days, op, n }));
+  }
   // 0) 특정 날짜 인원 예외: '1월 7일에만 데이 6명', '2027-01-07 E 5명', '1/7~1/9 N 4명'
   const ds = parseDayStaff(t); if (ds) return [ds];
   // 1) 인계
@@ -3268,6 +3288,7 @@ function parseDayStaff(t) {
 const dateLabel = k => { const p = k.split('-'); return p.length === 3 ? `${+p[0]}년 ${+p[1]}월 ${+p[2]}일` : `매년 ${+p[0]}월 ${+p[1]}일`; };
 function customSentence(r) {
   const who = whoName(r.who);
+  if (r.type === 'groupCount') return `${grpLabel(r.grp)}: ${r.days === 'weekend' ? '토·일·공휴일 ' : r.days === 'weekday' ? '평일 ' : ''}${!r.shift || r.shift === 'any' ? '모든 근무(D·E·N 각각)' : r.shift}에 ${r.n}명 ${r.op === 'max' ? '이하' : '이상'}`;
   if (r.type === 'forbidSeq') return `${who}: ${r.a} → ${r.gap ? 'OFF → ' : ''}${r.b} 금지`;
   if (r.type === 'limitShift') return `${who}: ${r.dows && r.dows.length ? DOWS7.filter(([d]) => r.dows.includes(d)).map(x => x[1]).join('·') + '요일 ' : ''}${(r.shifts || []).join('·')} 근무 안 함`;
   if (r.type === 'countMax') return `${who}: 월 ${(CNT_OPTS.find(x => x[0] === r.code) || [, r.code])[1]} ${r.max}개 ${r.op === 'min' ? '이상' : '이하'}`;
@@ -3280,7 +3301,7 @@ function customSentence(r) {
 }
 const memoMeaning = r => (r.parsed || []).map(customSentence).join(' / ');
 
-const RTYPES = [['forbidSeq', '금지 순서', '이어지면 안 되는 근무 순서 (예: N → OFF → D)'], ['limitShift', '근무 제한', '특정 사람·요일에 특정 근무 금지'], ['countMax', '개수 제한', '한 달 동안 특정 근무의 최대·최소 개수'], ['handover', '인계 피하기', 'A가 B에게 인계하지 않게 (D→E, E→N, N→D)'], ['notTogether', '함께 근무 금지', '두 사람이 같은 날 같은 근무에 들어가지 않게'], ['pair', '짝 근무', '한 사람이 근무하면 다른 사람도 같은 근무'], ['memo', '메모 (문장으로)', '문장으로 적으면 알아듣고 검사·생성에 써요']];
+const RTYPES = [['forbidSeq', '금지 순서', '이어지면 안 되는 근무 순서 (예: N → OFF → D)'], ['limitShift', '근무 제한', '특정 사람·요일에 특정 근무 금지'], ['countMax', '개수 제한', '한 달 동안 특정 근무의 최대·최소 개수'], ['handover', '인계 피하기', 'A가 B에게 인계하지 않게 (D→E, E→N, N→D)'], ['notTogether', '함께 근무 금지', '두 사람이 같은 날 같은 근무에 들어가지 않게'], ['pair', '짝 근무', '한 사람이 근무하면 다른 사람도 같은 근무'], ['groupCount', '그룹 인원', '그룹 사람이 근무마다 몇 명 이상·이하'], ['memo', '메모 (문장으로)', '문장으로 적으면 알아듣고 검사·생성에 써요']];
 let rmType = 'forbidSeq', RD = null, RD_EDIT = -1;
 
 function newDraft(t) {
@@ -3292,6 +3313,7 @@ function newDraft(t) {
   if (t === 'notTogether') return Object.assign(base, { a, b, shift: 'any' });
   if (t === 'handover') return Object.assign(base, { from: a, to: b });
   if (t === 'pair') return Object.assign(base, { a, b });
+  if (t === 'groupCount') return Object.assign(base, { grp: customGroups()[0] || 'A', shift: 'any', days: 'all', op: 'min', n: 1 });
   return { type: 'memo', text: '', parsed: [], lv: 'soft', weight: 5 };
 }
 function openRuleModal(k, t) { RD_EDIT = k == null ? -1 : k; RD = k == null ? newDraft(t || 'forbidSeq') : JSON.parse(JSON.stringify(CFG.customRules[k])); if (RD.type === 'limitShift' && !RD.dows) RD.dows = []; rmType = RD.type; renderRM(); $('#rmod').classList.add('on'); }
@@ -3302,7 +3324,7 @@ function renderRM() {
   $('#rtypes').innerHTML = RTYPES.map(([k, n, d]) => `<button class="rtype ${k === RD.type ? 'on' : ''}" data-rt="${k}" ${ed ? 'disabled' : ''}><b>${n}</b><span>${d}</span></button>`).join('');
   const names = P().filter((p, i) => !isRemoved(i)).map(p => p.name.trim());
   const sel = (f, opts, v) => `<select data-rf="${f}">${opts.map(([k, l]) => `<option value="${esc(k)}" ${String(v) === String(k) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  const people = names.map(n => [n, n]), whoOpts = [['all', '전원 (수정 가능한 사람)'], ['A', 'A그룹 전체'], ['B', '일반 전체'], ...people];
+  const people = names.map(n => [n, n]), whoOpts = [['all', '전원 (수정 가능한 사람)'], ['A', 'A그룹 전체'], ...customGroups().map(g => ['g:' + g, g + ' 전체']), ['B', '일반 전체'], ...people];
   const codes = [['D', 'D'], ['E', 'E'], ['N', 'N'], ['OFF', 'OFF']];
   let f = '';
   if (RD.type === 'forbidSeq') f = `<label>대상</label>${sel('who', whoOpts, RD.who)}<label>앞 근무</label>${sel('a', codes, RD.a)}<label>사이</label>${sel('gap', [['0', '바로 다음 날'], ['1', 'OFF 하루 끼고']], RD.gap ? 1 : 0)}<label>뒤 근무</label>${sel('b', codes, RD.b)}`;
@@ -3310,8 +3332,9 @@ function renderRM() {
   if (RD.type === 'countMax') f = `<label>대상</label>${sel('who', whoOpts, RD.who)}<label>무엇을</label>${sel('code', CNT_OPTS, RD.code)}<label>조건</label><div style="display:flex;gap:8px;align-items:center">${sel('op', [['max', '최대'], ['min', '최소']], RD.op)}<input type="number" data-rf="max" value="${RD.max}" min="0" max="31" style="width:80px"><span class="muted">개 / 월 (1인당)</span></div>`;
   if (RD.type === 'handover') f = `<label>주는 사람</label>${sel('from', people, RD.from)}<label>받는 사람</label>${sel('to', people, RD.to)}`;
   if (RD.type === 'notTogether') f = `<label>사람 1</label>${sel('a', people, RD.a)}<label>사람 2</label>${sel('b', people, RD.b)}<label>근무</label>${sel('shift', [['any', '모든 근무'], ['D', 'D만'], ['E', 'E만'], ['N', 'N만']], RD.shift)}`;
+  if (RD.type === 'groupCount') f = `<label>그룹</label>${sel('grp', [['A', 'A그룹'], ...customGroups().map(g => [g, g])], RD.grp)}<label>근무</label>${sel('shift', [['any', '모든 근무 (D·E·N 각각)'], ['D', 'D'], ['E', 'E'], ['N', 'N']], RD.shift)}<label>날짜</label>${sel('days', [['all', '매일'], ['weekend', '토·일·공휴일'], ['weekday', '평일']], RD.days)}<label>조건</label><div style="display:flex;gap:8px;align-items:center">${sel('op', [['min', '최소'], ['max', '최대']], RD.op)}<input type="number" data-rf="n" value="${RD.n}" min="0" max="20" style="width:80px"><span class="muted">명 / 근무</span></div>`;
   if (RD.type === 'pair') f = `<label>기준 사람</label>${sel('a', people, RD.a)}<label>함께 할 사람</label>${sel('b', people, RD.b)}`;
-  if (RD.type === 'memo') f = `<label>내용</label><div><input type="text" data-rf="text" value="${esc(RD.text || '')}" placeholder="예: 홍길동은 주말에 N 안 함" style="width:100%"><div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.6">이렇게 쓰면 알아들어요: '김철수 N 다음 날 D 금지', 'N → OFF → D 금지', '홍길동은 주말에 N 안 함', '이영희 월 N 5개 이하', '전원 E 최소 6개', '김철수와 박민수 같은 근무 금지', '김철수와 박민수 같이 근무', '김철수 → 박민수 인계 피하기'</div></div>`;
+  if (RD.type === 'memo') f = `<label>내용</label><div><input type="text" data-rf="text" value="${esc(RD.text || '')}" placeholder="예: 홍길동은 주말에 N 안 함" style="width:100%"><div class="faint" style="font-size:11.5px;margin-top:4px;line-height:1.6">이렇게 쓰면 알아들어요: '김철수 N 다음 날 D 금지', 'N → OFF → D 금지', '홍길동은 주말에 N 안 함', '이영희 월 N 5개 이하', '전원 E 최소 6개', '김철수와 박민수 같은 근무 금지', '김철수와 박민수 같이 근무', '김철수 → 박민수 인계 피하기', 'B그룹은 N에 1명 이상'</div></div>`;
   f += `<label>등급</label><div style="display:flex;gap:10px;align-items:center"><div class="seg" id="rmLv"><button data-lv="hard" class="${RD.lv === 'hard' ? 'on' : ''}">필수</button><button data-lv="soft" class="${RD.lv !== 'hard' ? 'on' : ''}">권장</button></div>${RD.lv !== 'hard' ? `<span class="muted" style="font-size:12px">벌점 <input type="number" data-rf="weight" value="${RD.weight || 5}" min="1" max="100" style="width:60px"></span>` : ''}</div>`;
   const T = RTYPES.find(x => x[0] === RD.type);
   if (RD.type === 'memo' && !RD.parsed) RD.parsed = parseMemo(RD.text);
@@ -3494,7 +3517,8 @@ async function exportGuide() {
     { p: '이 문서에서 "OFF"는 P, Q, G, S, F, O, OH와 휴무성 행사 텍스트를 모두 포함한다. UE, CE는 OFF가 아니라 D와 같은 근무로 본다. "A→B"는 연속된 날짜에 A 다음 B가 오는 것을 뜻한다.' },
     { h1: '3. 인원 구성' },
     { p: '총 ' + live.length + '명. 그룹, 수정 가능 여부, 근무 조건은 프로그램의 설정값으로 관리하며 월마다 바뀔 수 있다.' + (staff.length > live.length ? ' ' + staff.filter(s => s.removedFrom).map(s => s.name + '은(는) ' + s.removedFrom + '부터').join(', ') + ' 근무표 대상에서 제외한다.' : '') + ' 개인 선호 메모는 참고용 메모이며 자동 생성과 검증에 반영하지 않는다.' },
-    { table: { w: [1300, 1100, 900, 3500, 2838], rows: [['이름', '그룹', '수정', '근무 조건', '개인 선호 메모 (참고용)']].concat(live.map(s => [s.name, s.role === '파트장' ? '파트장' : s.group === 'A' ? 'A그룹' : '일반', s.locked ? '금지' : '가능', cond(s), s.pref || '-'])) } },
+    { p: (() => { const gs = [...new Set(live.filter(s => s.role !== '파트장' && s.group && s.group !== 'A' && s.group !== 'B').map(s => s.group))], cnt = f => live.filter(f).length, rl = gg => [...new Set(LS.expandRules(c.customRules || []).filter(r => r.grp === gg || r.who === 'g:' + gg).map(r => r.id))]; return '그룹: ' + ['A그룹 ' + cnt(s => s.role !== '파트장' && s.group === 'A') + '명 (H04 A그룹 배치)'].concat(gs.map(gg => gg + ' ' + cnt(s => s.role !== '파트장' && s.group === gg) + '명' + (rl(gg).length ? ' (' + rl(gg).join(', ') + ')' : ' (적용 규칙 없음)')), ['일반 ' + cnt(s => s.role !== '파트장' && (!s.group || s.group === 'B')) + '명']).join(', ') + '. 새 그룹을 만들려면 표의 그룹 칸에 그룹 이름(예: B그룹)을 적고, 그 그룹에 적용할 규칙을 6.1 추가 규칙 표에 한 줄씩 적는다 (ID는 X01처럼 새로 붙임). 예: "B그룹은 N에 1명 이상", "B그룹은 모든 근무에 2명 이하", "B그룹은 주말 D에 1명 이상", "B그룹 월 N 5개 이하". 그룹 칸을 비우거나 "일반"으로 적으면 일반, "파트장"으로 적으면 파트장이다.'; })() },
+    { table: { w: [1300, 1100, 900, 3500, 2838], rows: [['이름', '그룹', '수정', '근무 조건', '개인 선호 메모 (참고용)']].concat(live.map(s => [s.name, s.role === '파트장' ? '파트장' : grpLabel(s.group), s.locked ? '금지' : '가능', cond(s), s.pref || '-'])) } },
     { h1: '4. 일별 필요 인원' }, { table: { w: [3854, 1928, 1928, 1928], rows: [['구분', 'D', 'E', 'N']].concat(needRows) } },
     { ul: ['집계 대상은 파트장을 뺀 근무자다' + (r0 ? ' (엑셀 ' + r0 + '~' + r1 + '행 중 파트장 제외)' : '') + '. 수정금지 인원도 파트장이 아니면 포함한다.', '필요 인원과 **정확히** 일치해야 한다. 필요 인원을 넘는 사람은 OFF로 둔다.', '공휴일은 부록 B 공휴일 목록의 날짜다 (신정, 설·추석 연휴, 대체공휴일, 성탄절 등. 일요일과 겹치는 공휴일도 적는다). 프로그램은 이 목록에 있는 날짜만 공휴일로 본다. 날짜를 바꾸려면 부록 B를 고치거나, 근무표 메이커의 규칙·설정에서 고친 뒤 기준서를 내보내 반영한다.', '공휴일이 일요일 등 다른 요일과 겹치면 **최소 인력 기준**을 적용한다. 요일 기준과 공휴일 기준이 다르면 항상 적은 쪽을 쓴다.'] },
     { h1: '5. 필수 규칙 (H)' }, { table: { w: [867, 1831, 6940], rows: [['ID', '규칙', '판정 기준 / 세부']].concat(ruleIds('H').map(id => [id, (id === 'H14' ? (L.minLongOffDays ?? 3) + '일 ' : '') + (GUIDE_TITLE[id] || RULE_INFO[id][1]) + lvTag(id), guideRuleText(id, c)[0]])) } },
@@ -3502,7 +3526,7 @@ async function exportGuide() {
     { table: { w: [771, 1735, 5590, 1542], rows: [['ID', '규칙', '세부', '초기 벌점']].concat(ruleIds('S').map(id => { const t = guideRuleText(id, c); return [id, (GUIDE_TITLE[id] || RULE_INFO[id][1]) + lvTag(id), t[0], t[1] || '']; })) } },
     { p: '균등화 대상: 수정 가능한 사람 중 해당 월 노란색(신청) 셀이 ' + (L.balanceExcludeYellowRun ?? 5) + '일 이상 연속된 사람은 제외한다. 월 경계를 포함해 판단한다 (전월 말에서 이어지는 노란색 칸도 셈).' },
   ];
-  if (extraRows.length) B.push({ h2: '6.1 추가 규칙·특수 관계' }, { table: { w: [771, 1735, 5590, 1542], rows: [['ID', '종류', '내용', '등급']].concat(extraRows) } });
+  B.push({ h2: '6.1 추가 규칙·특수 관계' }, { table: { w: [771, 1735, 5590, 1542], rows: [['ID', '종류', '내용', '등급']].concat(extraRows.length ? extraRows : [['-', '(예시)', 'B그룹은 N에 1명 이상 (ID 칸에 X01처럼 적으면 규칙이 됨)', '필수']]) } });
   B.push(
     { h1: '7. OFF 할당과 연차·N 잔여 계산' },
     { ul: ['당월 OFF 수 = P 수 + Q 수 + G + S + F(신청·입력분) + O + OH + 기타 입력 휴무 (UE·CE는 근무로 보므로 넣지 않음)', 'P·Q 수 = 당월 날짜가 속한 주(월~일)의 수. 첫 주가 전월에 걸쳐 있으면 전월에 이미 배정된 P·Q는 빼고 계산한다.', 'OFF 코드 우선순위: **' + (c.offPriority || ['P', 'Q', 'G', 'S', 'F']).join(' > ') + '**. 새로 만드는 OFF는 이 순서로 코드를 붙인다.', '**추가 OFF 코드**: 근무 가능 인원이 필요 인원보다 많아 OFF를 더 줄 때도 같은 우선순위를 따른다. 상한(P·Q 주 1개, G 월 1개)이 남은 코드부터 쓰므로 보통 S, F 순서가 된다. F는 공휴일에 쓰지 않는다(H13).', '**O·OH: 연차가 부족한 일반 간호사(잔여 연차 0 이하)는 추가 OFF에 F 대신 O를 쓴다 (H17). OH는 공휴일에 근무한 사람에게만 입력하며 프로그램이 자동으로 만들지 않는다 (H18).**', 'S 발생 = (전월 N 잔여 + 당월 N) ÷ 5의 몫. 쓸 수 있는 S = 전월에서 넘어온 S + 당월 발생 S. 발생한 S는 그달에 먼저 쓰고, 다 못 쓰면 남은 S는 다음 달로 넘어간다. 프로그램은 쓸 수 있는 S를 먼저 배정하고, 남은 개수를 리포트에 "다음 달 이월"로 적는다.', '당월 N 잔여 = MOD(전월 N 잔여 + 당월 N, 5)  (시트 수식과 같음)', '총 F = 당월 F + 전월 F누계,  잔여 연차 = 연가계 − 총 F', '사전 점검: 필요 근무 총량(일별 D+E+N 합계)과 가용 근무 총량(각자 월 일수 − OFF 할당량의 합)을 비교한다. 가용이 많으면 추가 OFF를 준다. 가용이 적으면 배정이 불가능하므로 리포트한다.'] },
@@ -3547,7 +3571,20 @@ function guideMetaFrom(xml, tables) {
   const history = ht ? ht.slice(1).filter(r => r[0]).map(r => [r[0], r[1] || '', r[2] || '']) : [];
   return { version: vm ? vm[1] : (history.length ? history[history.length - 1][0] : ''), history };
 }
+function guideGroup(v) {
+  const g = String(v || '').replace(/\s+/g, ' ').trim();
+  if (/파트장/.test(g)) return { group: null, role: '파트장' };
+  if (!g || g === '-' || /^일반/.test(g)) return { group: null, role: null };
+  if (/^A$/i.test(g) || /A\s*그룹/i.test(g)) return { group: 'A', role: null };
+  let n = g.replace(/\s*\(.*\)\s*$/, '').trim() || g; if (/^[A-Za-z]$/.test(n)) n = n.toUpperCase() + '그룹'; if (n === 'all') n = 'all그룹';
+  return { group: n, role: null };
+}
 function guideFromTables(tables) {
+  const gset = new Set(); tables.forEach(t => { const h = (t[0] || []).map(s => String(s || '').replace(/\s/g, '')); const nc = h.indexOf('이름'), gc = h.indexOf('그룹'); if (nc >= 0 && gc >= 0) t.slice(1).forEach(r => { const x = guideGroup(r[gc]); if (x.group && x.group !== 'A') gset.add(x.group); }); });
+  MEMO_GROUPS = [...gset];
+  try { return guideFromTables0(tables); } finally { MEMO_GROUPS = []; }
+}
+function guideFromTables0(tables) {
   const res = { staffing: null, levels: {}, staff: [], holidays: [], holNames: {}, extra: [], handover: [] };
   tables.forEach(t => t.forEach(r => r.forEach(cell => { for (const m of String(cell || '').matchAll(/([가-힣A-Za-z0-9]{2,})\s*(?:→|->)\s*([가-힣A-Za-z0-9]{2,})\s*인계/g)) if (!res.handover.some(h => h.from === m[1] && h.to === m[2])) res.handover.push({ from: m[1], to: m[2] }); })));
   const num = v => { const n = parseInt(v, 10); return isNaN(n) ? null : n; };
@@ -3560,12 +3597,12 @@ function guideFromTables(tables) {
       if (Object.keys(s).length) res.staffing = s;
     }
     const idc = ci(/^ID$/i);
-    if (idc >= 0) { const lc = ci(/^등급$/), dc = ci(/세부|내용|판정/), nc0 = ci(/^(규칙|종류)$/), wc = ci(/벌점/); t.slice(1).forEach(r => { const id = (r[idc] || '').trim(); if (!id) return;
+    if (idc >= 0) { const lc = ci(/^등급$/), dc = ci(/세부|내용|판정/), nc0 = ci(/^(규칙|종류)$/), wc = ci(/벌점/); t.slice(1).forEach(r => { const id = (r[idc] || '').trim(); if (!id || id === '-') return;
       if (!RULE_INFO[id]) { if ((CFG.customRules || []).some(x => x.id === id)) return; const det = dc >= 0 ? (r[dc] || '').trim() : '', ttl = nc0 >= 0 ? (r[nc0] || '').trim() : ''; if (!det && !ttl) return; let text = det, parsed = parseMemo(det); if (!parsed.length && ttl) { text = (ttl + ' ' + det).trim(); parsed = parseMemo(text); } const lvT = lc >= 0 ? r[lc] || '' : ''; res.extra.push({ gid: id, title: ttl, text: det || ttl, parsed, lv: /끔/.test(lvT) ? 'off' : /필수/.test(lvT) ? 'hard' : /권장/.test(lvT) ? 'soft' : null, weight: wc >= 0 ? num(r[wc]) : null }); return; } const lv = lc >= 0 ? r[lc] : (nc0 >= 0 ? ((r[nc0] || '').match(/\[(필수|권장|끔)\]/) || [])[1] || '' : ''); res.levels[id] = /끔/.test(lv) ? 'off' : /권장/.test(lv) ? 'soft' : /필수/.test(lv) ? 'hard' : (id[0] === 'H' ? 'hard' : 'soft'); }); }
     const nc = ci(/^이름$/), gc = ci(/^그룹$/);
     if (nc >= 0 && gc >= 0) { const mc = ci(/^수정$/), pc = ci(/선호/), rc = ci(/^행$/), sc = ci(/가능근무/), gg = ci(/^G$/);
       t.slice(1).forEach(r => { const name = (r[nc] || '').trim(); if (!name || name === '-') return; const g = r[gc] || ''; const pref = pc >= 0 ? (r[pc] || '').trim() : '';
-        res.staff.push({ name, row: rc >= 0 ? num(r[rc]) : null, isNew: rc >= 0 ? num(r[rc]) == null : /새로 추가/.test(r.join(' ')), group: /A/.test(g) ? 'A' : null, role: /파트장/.test(g) ? '파트장' : null, locked: mc >= 0 ? /금지/.test(r[mc] || '') : null, pref: pref && pref !== '-' ? pref : '', shifts: sc >= 0 && r[sc] ? r[sc].split(/[,\s]+/).filter(x => /^(D|E|N|DZ)$/.test(x)) : (() => { const m = r.join(' ').match(/\(([DEN](?:\/[DEN])+)만/); return m ? m[1].split('/') : null; })(), noG: gg >= 0 ? /없음/.test(r[gg] || '') : /G\s*없음/.test(r.join(' ')) }); }); }
+        res.staff.push({ name, row: rc >= 0 ? num(r[rc]) : null, isNew: rc >= 0 ? num(r[rc]) == null : /새로 추가/.test(r.join(' ')), group: guideGroup(g).group, role: guideGroup(g).role, locked: mc >= 0 ? /금지/.test(r[mc] || '') : null, pref: pref && pref !== '-' ? pref : '', shifts: sc >= 0 && r[sc] ? r[sc].split(/[,\s]+/).filter(x => /^(D|E|N|DZ)$/.test(x)) : (() => { const m = r.join(' ').match(/\(([DEN](?:\/[DEN])+)만/); return m ? m[1].split('/') : null; })(), noG: gg >= 0 ? /없음/.test(r[gg] || '') : /G\s*없음/.test(r.join(' ')) }); }); }
     if (ci(/^날짜$/) >= 0 && (ci(/^요일$/) >= 0 || h.some(x => /공휴일/.test(x))) && h.length <= 3) { const nmc = h.findIndex((x, i) => i !== ci(/^날짜$/) && i !== ci(/^요일$/) && /공휴일|이름|명칭/.test(x)); t.slice(1).forEach(r => { const v = (r[ci(/^날짜$/)] || '').trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !res.holidays.includes(v)) { res.holidays.push(v); if (nmc >= 0 && (r[nmc] || '').trim()) res.holNames[v] = r[nmc].trim(); } }); }
   });
   return res;
@@ -3595,12 +3632,23 @@ async function importGuide(file) {
     const nLv = Object.keys(g.levels).filter(id => g.levels[id] !== ruleLv(id)).length;
     const nSt = g.staff.filter(s => staffCfg(s.name)).length, nNew = g.staff.filter(s => !staffCfg(s.name)).length;
     if (!g.staffing && !Object.keys(g.levels).length && !g.staff.length && !g.extra.length && !g.handover.length && !g.holidays.length) { if (json) { rulesChanged('기준서 설정을 반영했어요'); return; } toast('기준서에서 읽을 표를 찾지 못했어요 (인원 표, 규칙 ID 표, 인력 표)'); return; }
+    // 인원 비교, 파트장·그룹 변화
+    const nowNames = [...new Set([...(CFG.staff || []).filter(s => !s.removedFrom).map(s => s.name.trim()), ...(ST.raw ? P().filter((p, i) => !isRemoved(i)).map(p => p.name.trim()) : [])])];
+    const gNames = new Set(g.staff.map(x => x.name.trim()));
+    const onlyGuide = g.staff.filter(x => !nowNames.includes(x.name.trim())).map(x => x.name), notInGuide = g.staff.length ? nowNames.filter(n => !gNames.has(n)) : [];
+    const hoGone = g.staff.length ? (CFG.avoidHandover || []).filter(h => !g.handover.some(x => x.from === h.from && x.to === h.to)) : [];
+    const leaderOff = g.staff.filter(x => !x.role && (staffCfg(x.name) || {}).role === '파트장').map(x => x.name), leaderOn = g.staff.filter(x => x.role && staffCfg(x.name) && staffCfg(x.name).role !== '파트장').map(x => x.name);
+    const gGroups = [...new Set(g.staff.filter(x => x.group && x.group !== 'A').map(x => x.group))], oldGroups = customGroups();
+    const allRules = [...LS.expandRules(CFG.customRules || []), ...g.extra.flatMap(x => x.parsed)], grpRule = gr => allRules.some(r => r.grp === gr || r.who === 'g:' + gr);
+    const grpTxt = (gGroups.length ? '\n- 그룹: ' + gGroups.map(gr => gr + ' ' + g.staff.filter(x => x.group === gr).length + '명' + (oldGroups.includes(gr) ? '' : ' (새 그룹)') + (grpRule(gr) ? '' : ' · 이 그룹에 적용할 규칙이 기준서에 없어요')).join(', ') : '') + (g.staff.length && oldGroups.filter(gr => !gGroups.includes(gr)).length ? '\n- 없어지는 그룹: ' + oldGroups.filter(gr => !gGroups.includes(gr)).join(', ') + ' (그 사람들은 기준서대로 바뀜)' : '');
+    const cmpTxt = (leaderOff.length ? '\n- 파트장 해제: ' + leaderOff.join(', ') + ' (일별 인원에 다시 넣어요)' : '') + (leaderOn.length ? '\n- 파트장 지정: ' + leaderOn.join(', ') + ' (일별 인원에서 빼요)' : '') + grpTxt
+      + (onlyGuide.length || notInGuide.length || hoGone.length ? '\n\n지금 설정과 다른 점' + (onlyGuide.length ? '\n- 기준서에만 있는 사람 ' + onlyGuide.length + '명: ' + onlyGuide.join(', ') + ' (새 사람으로 추가)' : '') + (notInGuide.length ? '\n- 기준서에 없는 사람 ' + notInGuide.length + '명: ' + notInGuide.join(', ') + (ST.raw ? ' (근무표에는 그대로 있어요. 빼려면 인력 화면에서 삭제)' : ' (설정에 그대로 둬요)') : '') + (hoGone.length ? '\n- 기준서에 없는 인계 피하기: ' + hoGone.map(h => h.from + ' → ' + h.to).join(', ') + ' (그대로 둬요. 규칙 설정의 특수 관계에서 지울 수 있어요)' : '') : '');
     const exOk = g.extra.filter(x => x.parsed.length), exBad = g.extra.filter(x => !x.parsed.length);
     const exTxt = g.extra.length ? `\n- 기준서에 추가된 규칙 ${g.extra.length}개${exOk.length ? '\n' + exOk.map(x => '   ' + x.gid + ' ' + (x.title ? x.title + ': ' : '') + x.parsed.map(customSentence).join(' / ')).join('\n') : ''}${exBad.length ? '\n   알아듣지 못함 (기록만): ' + exBad.map(x => x.gid + ' ' + x.text).join(', ') : ''}` : '';
-    if (!await askConfirm({ title: '기준서 반영', ok: '반영하기', wide: true }, `기준서 표에서 읽은 내용\n- 일별 인원 기준: ${g.staffing ? '있음' : '없음'}\n- 규칙 ${Object.keys(g.levels).length}개 (등급이 바뀌는 규칙 ${nLv}개, ${CFG.noGuide ? (() => { const miss = Object.keys(RULE_INFO).filter(id => !ALWAYS.includes(id) && !g.levels[id]); return miss.length ? '기준서에 없는 규칙 ' + miss.join(', ') + '은 꺼진 채로' : '모든 규칙이 기준서에 있음'; })() : '기준서에 없는 기본 규칙은 그대로'})\n- 인력 ${g.staff.length}명 (기존 ${nSt}명 갱신, 새 사람 ${nNew}명은 추가 목록으로)\n- 공휴일: ${g.holidays.length ? '기준서 목록 ' + g.holidays.length + '개로 바꿈' + (() => { const cur = CFG.holidays || [], add = g.holidays.filter(h => !cur.includes(h)).length, del = cur.filter(h => !g.holidays.includes(h)).length; return add || del ? ' (추가 ' + add + '개, 빠짐 ' + del + '개)' : ' (지금 목록과 같음)'; })() : '기준서에 공휴일 목록이 없어 지금 목록 유지'}${g.handover.length ? '\n- 인계 피하기: ' + g.handover.map(h => h.from + ' → ' + h.to).join(', ') : ''}${exTxt}\n반영할까요?`)) return;
+    if (!await askConfirm({ title: '기준서 반영', ok: '반영하기', wide: true }, `기준서 표에서 읽은 내용\n- 일별 인원 기준: ${g.staffing ? '있음' : '없음'}\n- 규칙 ${Object.keys(g.levels).length}개 (등급이 바뀌는 규칙 ${nLv}개, ${CFG.noGuide ? (() => { const miss = Object.keys(RULE_INFO).filter(id => !ALWAYS.includes(id) && !g.levels[id]); return miss.length ? '기준서에 없는 규칙 ' + miss.join(', ') + '은 꺼진 채로' : '모든 규칙이 기준서에 있음'; })() : '기준서에 없는 기본 규칙은 그대로'})\n- 인력 ${g.staff.length}명 (기존 ${nSt}명 갱신, 새 사람 ${nNew}명은 추가 목록으로)\n- 공휴일: ${g.holidays.length ? '기준서 목록 ' + g.holidays.length + '개로 바꿈' + (() => { const cur = CFG.holidays || [], add = g.holidays.filter(h => !cur.includes(h)).length, del = cur.filter(h => !g.holidays.includes(h)).length; return add || del ? ' (추가 ' + add + '개, 빠짐 ' + del + '개)' : ' (지금 목록과 같음)'; })() : '기준서에 공휴일 목록이 없어 지금 목록 유지'}${g.handover.length ? '\n- 인계 피하기: ' + g.handover.map(h => h.from + ' → ' + h.to).join(', ') : ''}${exTxt}${cmpTxt}\n\n반영할까요?`)) return;
     if (g.staffing) CFG.staffing = Object.assign({}, CFG.staffing, g.staffing);
     CFG.ruleLevels = Object.assign({}, CFG.ruleLevels, g.levels); Object.keys(g.levels).forEach(id => { if (CFG.ruleHidden) delete CFG.ruleHidden[id]; });
-    g.staff.forEach(x => { let s = staffCfg(x.name); if (!s) { s = { name: x.name, fromGuide: true }; if (x.isNew) s.added = true; CFG.staff.push(s); } if (x.row) s.row = x.row; if (x.role) { s.role = '파트장'; s.countInStaffing = false; } else if (x.group) s.group = x.group; else if (x.group === null && !x.role && s.role !== '파트장') delete s.group; if (x.locked != null) s.locked = x.locked; if (x.pref) s.pref = x.pref; if (x.shifts && x.shifts.length) s.shifts = x.shifts; if (x.noG) s.noG = true; });
+    g.staff.forEach(x => { let s = staffCfg(x.name); if (!s) { s = { name: x.name, fromGuide: true }; if (x.isNew) s.added = true; CFG.staff.push(s); } if (x.row) s.row = x.row; if (x.role) { s.role = '파트장'; s.countInStaffing = false; delete s.group; } else { if (s.role === '파트장') { delete s.role; delete s.countInStaffing; if (s.shifts && !s.shifts.some(c => ['D', 'E', 'N'].includes(c))) delete s.shifts; } if (x.group) s.group = x.group; else delete s.group; } if (x.locked != null) s.locked = x.locked; if (x.pref) s.pref = x.pref; if (x.shifts && x.shifts.length) s.shifts = x.shifts; if (x.noG) s.noG = true; });
     if (g.holidays.length) { CFG.holidays = g.holidays.slice().sort(); CFG.holidayNames = Object.assign({}, g.holNames); CFG.holSrc = 'guide'; CFG.holidaysAtGuide = CFG.holidays.slice(); }
     const cr = CFG.customRules = CFG.customRules || [];
     g.extra.forEach(x => { let r = cr.find(q => q.gid === x.gid); if (!r) { r = { id: 'C' + String(cr.reduce((a, q) => Math.max(a, +String(q.id).slice(1) || 0), 0) + 1).padStart(2, '0'), gid: x.gid }; cr.push(r); }
@@ -4028,7 +4076,7 @@ function bind() {
     if (t.dataset.need) { const k = t.dataset.need; CFG.staffing = CFG.staffing || {}; CFG.staffing[k] = CFG.staffing[k] || { D: null, E: null, N: null }; CFG.staffing[k][t.dataset.s] = t.value === '' ? null : +t.value; saveCfg(); revalidate(); renderAll(); return; }
     if (t.dataset.w) { CFG.weights[t.dataset.w] = +t.value; saveCfg(); renderRules(); toast('저장했어요'); return; }
     if (t.dataset.lim) { const v = +t.value / (+t.dataset.mul || 1); if (!(v > 0)) return; CFG.limits[t.dataset.lim] = v; rulesChanged('규칙 값을 바꿨어요'); return; }
-    const rf = t.closest('#rmBody [data-rf]'); if (rf) { const f = rf.dataset.rf; let v = rf.value; if (f === 'gap') v = v === '1'; else if (f === 'max' || f === 'weight') v = +v; if (f === 'code' && RD.type === 'limitShift') RD.shifts = [v]; else RD[f] = v; renderRMPrev(); return; }
+    const rf = t.closest('#rmBody [data-rf]'); if (rf) { const f = rf.dataset.rf; let v = rf.value; if (f === 'gap') v = v === '1'; else if (f === 'max' || f === 'weight' || f === 'n') v = +v; if (f === 'code' && RD.type === 'limitShift') RD.shifts = [v]; else RD[f] = v; renderRMPrev(); return; }
     if (t.id === 'reqXls') { const f = t.files[0]; if (f) readReqXlsx(f); t.value = ''; return; }
     if (t.id === 'gdImport' || t.id === 'gdHome') { const f = t.files[0]; if (f) importGuide(f); t.value = ''; return; }
     if (t.id === 'cfgImport') { const f = t.files[0]; if (!f) return; f.text().then(s => { try { const c = JSON.parse(s); if (!c.staffing || !c.staff) throw new Error('설정 파일 형식이 아니에요'); CFG = Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)), c); saveCfg(); revalidate(); renderAll(); toast('설정을 가져왔어요'); } catch (er) { toast(er.message); } }); t.value = ''; return; }
