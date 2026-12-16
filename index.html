@@ -1807,7 +1807,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.3';
+const MAKER_VER = 'v0.17.4';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1879,7 +1879,11 @@ const GD = (() => {
     const r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tok }, headers || {}), body });
     if (r.status === 401) { forget(); throw nae('구글 연결이 끊겼어요'); }
     if (r.status === 404) { const e = new Error('드라이브에서 작업 파일을 찾을 수 없어요'); e.name = 'NotFoundError'; throw e; }
-    if (!r.ok) throw new Error('구글 드라이브 오류 ' + r.status);
+    if (!r.ok) {
+      let reason = ''; try { const j = await r.json(); reason = ((j.error && j.error.errors) || [])[0]?.reason || ''; } catch (e) { }
+      if (reason === 'storageQuotaExceeded') { const e = new Error('구글 드라이브 저장 공간이 가득 찼어요. 드라이브에서 파일을 지우거나 휴지통을 비운 뒤 \'다시 저장\'을 눌러 주세요. 작업 내용은 이 PC에 그대로 있어요.'); e.name = 'QuotaExceededError'; throw e; }
+      throw new Error('구글 드라이브 오류 ' + r.status + (reason ? ' (' + reason + ')' : ''));
+    }
     return r;
   }
   function mp(meta, text) { const b = 'smb' + Math.random().toString(36).slice(2); return { body: '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + text + '\r\n--' + b + '--', type: 'multipart/related; boundary=' + b }; }
@@ -1973,6 +1977,7 @@ const WK = (() => {
       console.warn(e);
       if (e && e.name === 'NotAllowedError') state = 'perm';
       else if (e && e.name === 'NotFoundError') { state = 'error'; errMsg = '작업 파일을 찾을 수 없어요 (옮기거나 지웠나요?)'; }
+      else if (e && e.name === 'QuotaExceededError') { if (errMsg !== '드라이브 공간이 가득 찼어요 · 비운 뒤 다시 저장') toast(e.message); state = 'error'; errMsg = '드라이브 공간이 가득 찼어요 · 비운 뒤 다시 저장'; }
       else { state = 'error'; errMsg = '저장 실패: ' + (e && e.message || e); }
       return false;
     } finally { busy = false; render(); if (again) { again = false; if (state === 'ok') { clearTimeout(timer); timer = setTimeout(flush, 300); } } }
@@ -2020,6 +2025,7 @@ const WK = (() => {
     let u, files;
     try { await GD.login(); u = await GD.user(); files = await GD.find(); }
     catch (e) { toast(e.message || '구글 연동 실패'); return; }
+    // (만들기·불러오기 중 오류는 아래 catch에서 안내. 공간이 가득 차면 연동하지 않고 이 PC에만 계속 저장)
     const email = u.emailAddress || '';
     try {
       if (!files.length) {
@@ -2048,7 +2054,7 @@ const WK = (() => {
       await applyData(obj);
       meta = { gd: { id: f.id, email }, name: f.name, rev: obj.rev, dirty: false, savedAt: obj.savedAt }; await saveMeta();
       api.reload();
-    } catch (e) { console.error(e); toast('구글 드라이브 작업 파일을 열 수 없어요: ' + e.message); }
+    } catch (e) { console.error(e); if (e && e.name === 'QuotaExceededError') { meta = null; state = 'none'; await saveMeta(); render(); toast(e.message.replace("'다시 저장'을", '다시 구글 연동하기를')); return; } toast('구글 드라이브 작업 파일을 열 수 없어요: ' + e.message); }
   }
   // 권한 다시 받기 (Chrome을 새로 열면 한 번 눌러야 함)
   async function resume() {
@@ -2101,13 +2107,13 @@ const WK = (() => {
     const [lv, txt] = statusLine();
     const box = $('#wkBox');
     if (box) box.innerHTML = !meta ? '' : `<div class="wkst ${lv}"><b title="${esc(meta.name)}">${meta.gd && !/^구글/.test(meta.name) ? '구글 · ' : ''}${esc(meta.name)}</b><span>${txt}</span></div>` +
-      (state === 'perm' ? `<button class="btn sm pri" id="wkResume">${meta && meta.gd ? '구글 다시 연결' : '이어서 쓰기'}</button>` : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
+      (state === 'perm' ? `<button class="btn sm pri" id="wkResume">${meta && meta.gd ? '구글 다시 연결' : '이어서 쓰기'}</button>` : state === 'error' && meta && meta.gd ? '<button class="btn sm pri" id="wkRetry">다시 저장</button>' : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
     const card = $('#wkCard'); if (!card) return;
     const gg = $('#ggCard'); if (gg) gg.style.display = meta && meta.gd ? 'none' : '';
     let h = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">${meta && meta.gd ? '구글 연동' : '작업 파일'}</span><span class="wkst ${lv}" style="flex-direction:row;gap:8px"><b>${meta ? esc(meta.name) : ''}</b><span>${txt}</span></span><span style="flex:1"></span>`;
     if (state === 'nofs') h += `<button class="btn sm" id="wkDown">작업 파일 내려받기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
     else if (!meta) h += `<button class="btn sm pri" id="wkCreate">작업 파일 만들기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
-    else if (meta.gd) h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">구글 다시 연결</button>' : ''}<a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(meta.gd.id)}/view" target="_blank" rel="noopener" title="이 파일을 구글 드라이브에서 열어요">드라이브에서 보기</a><button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연동 끊기</button>`;
+    else if (meta.gd) h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">구글 다시 연결</button>' : state === 'error' ? '<button class="btn sm pri" id="wkRetry">다시 저장</button>' : ''}<a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(meta.gd.id)}/view" target="_blank" rel="noopener" title="이 파일을 구글 드라이브에서 열어요">드라이브에서 보기</a><button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연동 끊기</button>`;
     else h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : ''}<button class="btn sm" id="wkOpen">다른 작업 파일 열기</button><button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연결 끊기</button>`;
     h += '</div>';
     if (state === 'conflict') h += `<div class="banner" style="margin-top:10px">다른 PC(또는 다른 창)에서 <b>${esc(meta.name)}</b>을 먼저 저장했어요. 이 PC에서 바꾼 내용과 섞이지 않게 자동 저장을 멈췄어요.
@@ -2124,6 +2130,7 @@ const WK = (() => {
       if (typeof ST !== 'undefined') ST.todoEdit = null;
       if (t.id === 'wkCreate' || t.id === 'wkCreate2') create();
       if (t.id === 'wkGoogle') gconnect();
+      if (t.id === 'wkRetry') { if (meta && meta.gd && !GD.hasToken()) resume(); else sync(); }
       if (t.id === 'wkOpen') open();
       if (t.id === 'wkDown') download();
       if (t.id === 'wkResume') resume();
@@ -2398,7 +2405,7 @@ function setupSteps() {
     if (ws === 'perm' && wm.gd) work = { t: '구글 다시 연결', d: wm.gd.email + ' · 브라우저를 다시 열었거나 1시간쯤 지나면 한 번 눌러야 해요. 하던 작업은 이 PC에 그대로 있고, 연결하면 드라이브에 저장돼요.', btns: [['', '구글 다시 연결', 'wkResume']] };
     else if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · Chrome을 다시 열어서 저장 허용이 필요해요. 누르고 \'허용\'을 눌러 주세요.', btns: [['', '이어서 쓰기', 'wkResume'], ['adv', '고급에서 보기']] };
     else if (ws === 'conflict') work = { t: '작업 파일 충돌 해결', d: `다른 PC(또는 다른 창)에서 ${wm.name}을 먼저 저장했어요. 섞이지 않게 자동 저장을 멈췄어요.`, btns: [['', '파일 내용 불러오기 (이 PC 변경은 버림)', 'wkLoad'], ['', '이 PC 내용으로 덮어쓰기', 'wkKeep']] };
-    else if (lv === 'err') work = { t: '작업 파일 확인', d: wm.name + ' · ' + txt, btns: [['adv', '고급에서 보기']] };
+    else if (lv === 'err') work = { t: wm.gd ? '구글 드라이브 저장 안 됨' : '작업 파일 확인', d: wm.name + ' · ' + txt + (wm.gd ? ' · 작업 내용은 이 PC에 그대로 있어요.' : ''), btns: (wm.gd ? [['', '다시 저장', 'wkRetry']] : []).concat([['adv', '고급에서 보기']]) };
   }
   return [ward].concat(work ? [work] : []).concat([
     { t: '기준서 올리기', d: '우리 병동 기준서(.docx)나 설정 파일(.json)을 올리면 규칙·인력·인원 기준이 들어가요. 기준서가 없으면 \'직접 넣기\'.', done: !CFG.noGuide, dt: CFG.guide ? '올린 파일: ' + CFG.guide.name : '규칙·인원 기준이 들어 있어요', btns: [['guideUp', '올리기'], ['rulesManual', '직접 넣기']].concat((() => { try { return localStorage.getItem(NS + '.cfgBeforeReset') ? [['guideUndo', '삭제 되돌리기']] : []; } catch (e) { return []; } })()), edit: [['guideUp', '다시 올리기'], ['guideDel', '삭제']] },
