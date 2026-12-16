@@ -523,6 +523,10 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
     <!-- ADVANCED (v0.16, v0.16.1 간결화): 작업 파일 -->
     <section class="screen" id="s-adv">
       <div class="adv">
+      <div class="card" style="padding:16px 18px;margin-bottom:14px" id="ggCard">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">구글 연동</span><span class="pill review">선택</span><span style="flex:1"></span><button class="btn sm pri" id="wkGoogle">구글 연동하기</button></div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 0;line-height:1.7">구글 계정으로 로그인하면 그 계정 드라이브에 작업 파일이 <b>자동으로 생기고 저장</b>돼요. 다른 PC에서도 같은 계정으로 연동하면 그대로 이어져요.</p>
+      </div>
       <div class="card" style="padding:16px 18px" id="wkCard"></div>
       <div class="card" style="padding:16px 18px;margin-top:14px">
         <div class="h2">작업 파일이란?</div>
@@ -539,6 +543,7 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
         <div class="h2" style="margin-top:16px">어디에 만들까요?</div>
         <table class="list adv-t" style="margin-top:6px">
           <tr><th>저장 위치</th><th>쓰는 법</th></tr>
+          <tr><td><b>구글 연동</b><br><span class="faint">가장 쉬움</span></td><td>위의 <b>구글 연동하기</b> → 로그인 → 끝 (다른 PC도 같은 계정으로)</td></tr>
           <tr><td><b>구글 드라이브</b><br><span class="faint">PC용 Drive 프로그램 있음</span></td><td>드라이브 폴더에 만들기 → 다른 PC에서 <b>열기</b></td></tr>
           <tr><td><b>드라이브 웹</b><br><span class="faint">프로그램 없는 PC</span></td><td>내려받아 <b>열기</b> → 끝나면 다시 올리기 (<b>기존 파일 바꾸기</b>)</td></tr>
           <tr><td><b>USB</b></td><td>USB에 만들기 → <b>'자동 저장됨'</b> 보고 빼기</td></tr>
@@ -1797,7 +1802,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.16.2';
+const MAKER_VER = 'v0.17';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1827,6 +1832,69 @@ let CFG = loadCfg();
    - 바뀔 때마다 1.2초 뒤 자동 저장 (File System Access API, Chrome·Edge)
    - 저장 전에 파일의 저장 번호(rev)를 확인: 다른 PC가 먼저 저장했으면 덮어쓰지 않고 물어봄
    - 자동 저장을 못 쓰는 브라우저: 작업 파일 내려받기 / 열기만 */
+/* ---------- 구글 연동 (v0.17) ----------
+   선택 기능. 구글 로그인(drive.file 권한: 이 앱이 만든 파일만)으로 그 계정 드라이브에 작업 파일 1개를 자동으로 만들고 저장한다.
+   같은 계정으로 다른 PC에서 연동하면 그 파일을 찾아 불러온다. 서버 없음 (브라우저 → Google Drive API 직접).
+   로그인 토큰은 약 1시간 유효, 이 탭의 sessionStorage에만 둠. 만료되면 '다시 연결' 한 번. */
+const GD = (() => {
+  const CLIENT_ID = '579757816364-uagblhnt9eqiaorij4sr7pg0hue9h5ts.apps.googleusercontent.com';
+  const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  const D = 'https://www.googleapis.com/drive/v3', U = 'https://www.googleapis.com/upload/drive/v3';
+  const SK = NS + '.gtok';
+  let tok = null, exp = 0, gisP = null;
+  try { const o = JSON.parse(sessionStorage.getItem(SK) || 'null'); if (o && o.exp > Date.now()) { tok = o.tok; exp = o.exp; } } catch (e) { }
+  const nae = m => { const e = new Error(m); e.name = 'NotAllowedError'; return e; };
+  const hasToken = () => !!tok && Date.now() < exp - 60000;
+  function forget() { tok = null; exp = 0; try { sessionStorage.removeItem(SK); } catch (e) { } }
+  function loadGis() {
+    if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    if (!gisP) gisP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => { gisP = null; rej(new Error('구글 로그인을 불러오지 못했어요. 인터넷 연결이나 병원망 차단을 확인해 주세요.')); }; document.head.append(s); });
+    return gisP;
+  }
+  // 버튼을 누른 순간에만 호출 (팝업). hint가 있으면 그 계정으로 바로
+  async function login(hint) {
+    await loadGis();
+    return new Promise((res, rej) => {
+      const c = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID, scope: SCOPE, login_hint: hint || undefined,
+        callback: r => {
+          if (!r || r.error) return rej(nae(r && r.error === 'access_denied' ? '허용을 눌러야 연동돼요' : '구글 로그인 실패' + (r && r.error ? ': ' + r.error : '')));
+          if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(nae('드라이브 파일 권한에 체크하고 허용해 주세요'));
+          tok = r.access_token; exp = Date.now() + (+r.expires_in || 3600) * 1000;
+          try { sessionStorage.setItem(SK, JSON.stringify({ tok, exp })); } catch (e) { }
+          res(tok);
+        },
+        error_callback: err => rej(nae(err && err.type === 'popup_closed' ? '로그인 창을 닫았어요' : err && err.type === 'popup_failed_to_open' ? '팝업이 막혔어요. 주소창 오른쪽에서 팝업을 허용해 주세요' : '구글 로그인 실패')),
+      });
+      c.requestAccessToken({ prompt: hint ? '' : 'select_account' });
+    });
+  }
+  async function call(method, url, body, headers) {
+    if (!hasToken()) throw nae('구글 연결 시간이 지났어요');
+    const r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + tok }, headers || {}), body });
+    if (r.status === 401) { forget(); throw nae('구글 연결 시간이 지났어요'); }
+    if (r.status === 404) { const e = new Error('드라이브에서 작업 파일을 찾을 수 없어요'); e.name = 'NotFoundError'; throw e; }
+    if (!r.ok) throw new Error('구글 드라이브 오류 ' + r.status);
+    return r;
+  }
+  function mp(meta, text) { const b = 'smb' + Math.random().toString(36).slice(2); return { body: '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) + '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + text + '\r\n--' + b + '--', type: 'multipart/related; boundary=' + b }; }
+  async function user() { const j = await (await call('GET', D + '/about?fields=user(emailAddress,displayName)')).json(); return j.user || {}; }
+  async function find() {
+    const q = encodeURIComponent("appProperties has { key='shiftmaker' and value='work' } and trashed = false");
+    const j = await (await call('GET', D + '/files?q=' + q + '&spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)')).json();
+    return j.files || [];
+  }
+  async function create(name, text, rev) { const m = mp({ name, mimeType: 'application/json', appProperties: { shiftmaker: 'work', rev } }, text); return (await call('POST', U + '/files?uploadType=multipart&fields=id,name', m.body, { 'Content-Type': m.type })).json(); }
+  async function update(id, text, rev) { const m = mp({ appProperties: { shiftmaker: 'work', rev } }, text); await call('PATCH', U + '/files/' + id + '?uploadType=multipart&fields=id', m.body, { 'Content-Type': m.type }); }
+  async function getRev(id) {
+    const j = await (await call('GET', D + '/files/' + id + '?fields=trashed,appProperties')).json();
+    if (j.trashed) { const e = new Error('작업 파일이 드라이브 휴지통에 있어요'); e.name = 'NotFoundError'; throw e; }
+    return (j.appProperties || {}).rev || null;
+  }
+  async function read(id) { return (await call('GET', D + '/files/' + id + '?alt=media')).text(); }
+  return { login, forget, hasToken, user, find, create, update, getRev, read };
+})();
+
 const WK = (() => {
   const FORMAT = 'shiftmaker-work';
   const canFS = typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
@@ -1861,6 +1929,8 @@ const WK = (() => {
     if (!obj || obj.format !== FORMAT || !obj.data) throw new Error('근무표 메이커 작업 파일이 아니에요');
     return obj;
   }
+  const curRev = () => meta.gd ? GD.getRev(meta.gd.id) : readRev(meta.handle);
+  const readText = async () => meta.gd ? GD.read(meta.gd.id) : (await meta.handle.getFile()).text();
   async function readRev(handle) { const f = await handle.getFile(); const head = await f.slice(0, 300).text(); const m = head.match(/"rev":"([^"]+)"/); return m ? m[1] : null; }
   // 작업 파일 내용을 이 PC(브라우저 사본)에 넣기
   async function applyData(obj) {
@@ -1881,14 +1951,15 @@ const WK = (() => {
     render();
   }
   async function flush(force) {
-    if (!meta || !meta.handle) return false;
+    if (!meta || !(meta.handle || meta.gd)) return false;
     if (busy) { again = true; return false; }
     if (!force && state !== 'ok' && state !== 'saving') return false;
     busy = true; state = 'saving'; render();
     try {
-      if (!force && meta.rev) { const cur = await readRev(meta.handle); if (cur !== meta.rev) { state = 'conflict'; return false; } }
+      if (!force && meta.rev) { const cur = await curRev(); if (cur !== meta.rev) { state = 'conflict'; return false; } }
       const rev = newRev(), text = await serialize(rev);
-      const w = await meta.handle.createWritable(); await w.write(text); await w.close();
+      if (meta.gd) await GD.update(meta.gd.id, text, rev);
+      else { const w = await meta.handle.createWritable(); await w.write(text); await w.close(); }
       Object.assign(meta, { rev, dirty: false, savedAt: new Date().toISOString() }); await saveMeta();
       state = 'ok'; errMsg = ''; return true;
     } catch (e) {
@@ -1936,8 +2007,39 @@ const WK = (() => {
     a.download = (CFG.ward ? CFG.ward + '_' : '') + '근무표작업.json'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     toast('작업 파일을 내려받았어요. 드라이브 폴더에 옮겨 두세요.');
   }
+  // 구글 연동하기 (v0.17): 로그인 → 그 계정 드라이브의 작업 파일 찾기 → 없으면 만들고, 있으면 불러오기
+  async function gconnect() {
+    if (meta && meta.handle && !await askConfirm({ title: '구글 연동하기', ok: '구글 연동하기' }, `지금 연결된 작업 파일(${meta.name}) 대신 구글 드라이브에 저장할까요?\n(파일은 그대로 남아요)`)) return;
+    let u, files;
+    try { await GD.login(); u = await GD.user(); files = await GD.find(); }
+    catch (e) { toast(e.message || '구글 연동 실패'); return; }
+    const email = u.emailAddress || '', gname = '구글 드라이브 · ' + email;
+    try {
+      if (!files.length) {
+        const rev = newRev(), text = await serialize(rev);
+        const f = await GD.create((CFG.ward ? CFG.ward + '_' : '') + '근무표 메이커 작업파일.json', text, rev);
+        meta = { gd: { id: f.id, email }, name: gname, rev, dirty: false, savedAt: new Date().toISOString() }; state = 'ok'; await saveMeta(); render();
+        toast('구글 드라이브에 작업 파일을 만들었어요. 이제 자동 저장돼요');
+        return;
+      }
+      const f = files[0], obj = parse(await GD.read(f.id));
+      if (await hasLocalWork()) {
+        const when = hhmm(obj.savedAt);
+        if (!await askConfirm({ title: '드라이브에 작업 파일이 있어요', ok: '드라이브 내용 불러오기', cancel: '다른 선택' }, `${email} 드라이브에 저장된 작업이 있어요 (마지막 저장 ${when}${obj.ward ? ' · ' + obj.ward : ''}).\n드라이브 내용을 불러올까요?\n(이 PC에서 하던 내용은 사라져요)`)) {
+          if (!await askConfirm({ title: '이 PC 내용으로 바꾸기', ok: '이 PC 내용으로 바꾸기', danger: true }, `드라이브의 작업 파일을 이 PC 내용으로 바꿀까요?\n(드라이브에 있던 내용은 사라져요)`)) { GD.forget(); return; }
+          meta = { gd: { id: f.id, email }, name: gname, rev: obj.rev, dirty: true, savedAt: obj.savedAt }; state = 'ok'; await saveMeta();
+          if (await flush(true)) toast('이 PC 내용으로 드라이브 작업 파일을 바꿨어요');
+          return;
+        }
+      }
+      await applyData(obj);
+      meta = { gd: { id: f.id, email }, name: gname, rev: obj.rev, dirty: false, savedAt: obj.savedAt }; await saveMeta();
+      api.reload();
+    } catch (e) { console.error(e); toast('구글 드라이브 작업 파일을 열 수 없어요: ' + e.message); }
+  }
   // 권한 다시 받기 (Chrome을 새로 열면 한 번 눌러야 함)
   async function resume() {
+    if (meta && meta.gd) { try { await GD.login(meta.gd.email); } catch (e) { toast(e.message); return; } await sync(); return; }
     if (!meta || !meta.handle) return;
     try { const p = await meta.handle.requestPermission({ mode: 'readwrite' }); if (p !== 'granted') { toast('작업 파일 저장을 허용해야 자동 저장돼요'); return; } } catch (e) { toast('작업 파일에 접근할 수 없어요: ' + e.message); return; }
     await sync();
@@ -1945,21 +2047,24 @@ const WK = (() => {
   // 파일과 이 PC 사본 맞추기
   async function sync() {
     let cur;
-    try { cur = await readRev(meta.handle); } catch (e) { state = e && e.name === 'NotAllowedError' ? 'perm' : 'error'; errMsg = e && e.name === 'NotFoundError' ? '작업 파일을 찾을 수 없어요 (옮기거나 지웠나요?)' : (e && e.message || ''); render(); return; }
+    try { cur = await curRev(); } catch (e) { state = e && e.name === 'NotAllowedError' ? 'perm' : 'error'; errMsg = e && e.name === 'NotFoundError' ? '작업 파일을 찾을 수 없어요 (옮기거나 지웠나요?)' : (e && e.message || ''); render(); return; }
     if (cur === meta.rev) { state = 'ok'; render(); if (meta.dirty) flush(); return; }
     if (!meta.dirty) { await loadFromFile(); return; }   // 다른 PC가 저장한 새 내용 → 받아오기
     state = 'conflict'; render();
   }
   async function loadFromFile() {
-    try { const obj = parse(await (await meta.handle.getFile()).text()); await applyData(obj); Object.assign(meta, { rev: obj.rev, dirty: false, savedAt: obj.savedAt }); await saveMeta(); api.reload(); }
+    try { const obj = parse(await readText()); await applyData(obj); Object.assign(meta, { rev: obj.rev, dirty: false, savedAt: obj.savedAt }); await saveMeta(); api.reload(); }
     catch (e) { state = 'error'; errMsg = '작업 파일을 읽을 수 없어요: ' + e.message; render(); }
   }
   async function keepLocal() { if (!await askConfirm({ title: '작업 파일 덮어쓰기', ok: '덮어쓰기', danger: true }, '이 PC의 내용으로 작업 파일을 덮어쓸까요? 다른 PC에서 저장한 내용은 사라져요.')) return; state = 'ok'; await flush(true); }
-  async function disconnect() { if (!await askConfirm({ title: '작업 파일 연결 끊기', ok: '연결 끊기' }, `작업 파일(${meta.name}) 연결을 끊을까요?\n파일은 그대로 남고, 이 PC에서는 더 이상 자동 저장하지 않아요.`)) return; meta = null; state = 'none'; await saveMeta(); render(); }
+  async function disconnect() {
+    if (meta && meta.gd) { if (!await askConfirm({ title: '구글 연동 끊기', ok: '연동 끊기' }, `구글 연동(${meta.gd.email})을 끊을까요?\n드라이브의 작업 파일은 그대로 남아요. 같은 계정으로 다시 연동하면 이어서 쓸 수 있어요.\n(공용 PC라면 구글 사이트에서도 로그아웃해 주세요.)`)) return; GD.forget(); meta = null; state = 'none'; await saveMeta(); render(); toast('구글 연동을 끊었어요'); return; }
+     if (!await askConfirm({ title: '작업 파일 연결 끊기', ok: '연결 끊기' }, `작업 파일(${meta.name}) 연결을 끊을까요?\n파일은 그대로 남고, 이 PC에서는 더 이상 자동 저장하지 않아요.`)) return; meta = null; state = 'none'; await saveMeta(); render(); }
 
   async function init() {
-    if (!canFS) { state = 'nofs'; render(); return; }
     meta = await loadMeta();
+    if (meta && meta.gd) { if (GD.hasToken()) await sync(); else { state = 'perm'; render(); } return; }
+    if (!canFS) { meta = null; state = 'nofs'; render(); return; }
     if (!meta || !meta.handle) { meta = null; state = 'none'; render(); return; }
     let p = 'prompt'; try { p = await meta.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { }
     if (p === 'granted') await sync(); else { state = 'perm'; render(); }
@@ -1970,7 +2075,7 @@ const WK = (() => {
     switch (state) {
       case 'ok': return meta.dirty ? ['ok', `저장 대기 중…`] : ['ok', `자동 저장됨 ${hhmm(meta.savedAt)}`];
       case 'saving': return ['ok', '저장 중…'];
-      case 'perm': return ['warn', '자동 저장 멈춤 · 한 번 눌러 이어서 쓰기'];
+      case 'perm': return ['warn', meta && meta.gd ? '구글 연결 시간이 지났어요 · 다시 연결을 눌러 주세요' : '자동 저장 멈춤 · 한 번 눌러 이어서 쓰기'];
       case 'conflict': return ['err', '다른 곳에서 먼저 저장했어요'];
       case 'error': return ['err', esc(errMsg || '저장 오류')];
       case 'nofs': return ['warn', '이 브라우저는 자동 저장을 못 해요'];
@@ -1982,17 +2087,20 @@ const WK = (() => {
     const [lv, txt] = statusLine();
     const box = $('#wkBox');
     if (box) box.innerHTML = !meta ? '' : `<div class="wkst ${lv}"><b>${meta ? esc(meta.name) : '작업 파일'}</b><span>${txt}</span></div>` +
-      (state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
+      (state === 'perm' ? `<button class="btn sm pri" id="wkResume">${meta && meta.gd ? '구글 다시 연결' : '이어서 쓰기'}</button>` : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
     const card = $('#wkCard'); if (!card) return;
-    let h = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">작업 파일</span><span class="wkst ${lv}" style="flex-direction:row;gap:8px"><b>${meta ? esc(meta.name) : ''}</b><span>${txt}</span></span><span style="flex:1"></span>`;
+    const gg = $('#ggCard'); if (gg) gg.style.display = meta && meta.gd ? 'none' : '';
+    let h = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="h2">${meta && meta.gd ? '구글 연동' : '작업 파일'}</span><span class="wkst ${lv}" style="flex-direction:row;gap:8px"><b>${meta ? esc(meta.name) : ''}</b><span>${txt}</span></span><span style="flex:1"></span>`;
     if (state === 'nofs') h += `<button class="btn sm" id="wkDown">작업 파일 내려받기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
     else if (!meta) h += `<button class="btn sm pri" id="wkCreate">작업 파일 만들기</button><button class="btn sm" id="wkOpen">작업 파일 열기</button>`;
+    else if (meta.gd) h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">구글 다시 연결</button>' : ''}<button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연동 끊기</button>`;
     else h += `${state === 'perm' ? '<button class="btn sm pri" id="wkResume">이어서 쓰기</button>' : ''}<button class="btn sm" id="wkOpen">다른 작업 파일 열기</button><button class="btn sm" id="wkDown" title="지금 내용을 파일로 한 부 더 받아 둬요">사본 내려받기</button><button class="btn sm" id="wkOff">연결 끊기</button>`;
     h += '</div>';
     if (state === 'conflict') h += `<div class="banner" style="margin-top:10px">다른 PC(또는 다른 창)에서 <b>${esc(meta.name)}</b>을 먼저 저장했어요. 이 PC에서 바꾼 내용과 섞이지 않게 자동 저장을 멈췄어요.
       <div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm pri" id="wkLoad">파일 내용 불러오기 (이 PC 변경은 버림)</button><button class="btn sm" id="wkKeep">이 PC 내용으로 덮어쓰기</button></div></div>`;
     else if (!meta && state !== 'nofs') h += ``;
     else if (state === 'nofs') h += `<p class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.6">이 브라우저는 파일에 바로 저장하는 기능이 없어요. Chrome이나 Edge로 열면 자동 저장돼요. 여기서는 끝낼 때 '작업 파일 내려받기'로 저장해 두세요.</p>`;
+    else if (meta.gd) h += `<p class="faint" style="font-size:11.5px;margin:6px 0 0">다른 PC에서는 고급 → 구글 연동하기 → 같은 계정으로 로그인하면 이어져요. 공용 PC는 다 쓰고 연동 끊기를 눌러 주세요.</p>`;
     else h += `<p class="faint" style="font-size:11.5px;margin:6px 0 0">한 번에 한 PC에서만 열어 쓰세요. PC를 바꿀 때는 Drive 동기화가 끝난 뒤 열어요.</p>`;
     card.innerHTML = h;
   }
@@ -2001,6 +2109,7 @@ const WK = (() => {
       const t = e.target.closest('button'); if (!t || !/^wk/.test(t.id)) return;
       if (typeof ST !== 'undefined') ST.todoEdit = null;
       if (t.id === 'wkCreate' || t.id === 'wkCreate2') create();
+      if (t.id === 'wkGoogle') gconnect();
       if (t.id === 'wkOpen') open();
       if (t.id === 'wkDown') download();
       if (t.id === 'wkResume') resume();
@@ -2013,7 +2122,7 @@ const WK = (() => {
     document.addEventListener('change', e => { if (e.target.id === 'wkIn') { const f = e.target.files[0]; if (f) openFromInput(f); e.target.value = ''; } });
     window.addEventListener('beforeunload', e => { if (meta && meta.dirty && (state === 'ok' || state === 'saving')) { flush(); e.preventDefault(); e.returnValue = ''; } });
   }
-  return { init, touch, flush, render, bindUI, create, open, resume, sync, download, serialize, parse, applyData, api, statusLine, get state() { return state; }, get meta() { return meta; }, set meta(m) { meta = m; }, set state(s) { state = s; } };
+  return { init, touch, flush, render, bindUI, create, open, gconnect, resume, sync, download, serialize, parse, applyData, api, statusLine, get state() { return state; }, get meta() { return meta; }, set meta(m) { meta = m; }, set state(s) { state = s; } };
 })();
 
 /* ---------- 상태 ---------- */
@@ -2272,7 +2381,8 @@ function setupSteps() {
   let work = null;
   if (wm && ws !== 'nofs') {
     const [lv, txt] = WK.statusLine();
-    if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · Chrome을 다시 열어서 저장 허용이 필요해요. 누르고 \'허용\'을 눌러 주세요.', btns: [['', '이어서 쓰기', 'wkResume'], ['adv', '고급에서 보기']] };
+    if (ws === 'perm' && wm.gd) work = { t: '구글 다시 연결', d: wm.gd.email + ' · 연결 시간(약 1시간)이 지났어요. 누르고 계정을 고르면 다시 자동 저장돼요.', btns: [['', '구글 다시 연결', 'wkResume']] };
+    else if (ws === 'perm') work = { t: '작업 파일 이어서 쓰기', d: wm.name + ' · Chrome을 다시 열어서 저장 허용이 필요해요. 누르고 \'허용\'을 눌러 주세요.', btns: [['', '이어서 쓰기', 'wkResume'], ['adv', '고급에서 보기']] };
     else if (ws === 'conflict') work = { t: '작업 파일 충돌 해결', d: `다른 PC(또는 다른 창)에서 ${wm.name}을 먼저 저장했어요. 섞이지 않게 자동 저장을 멈췄어요.`, btns: [['', '파일 내용 불러오기 (이 PC 변경은 버림)', 'wkLoad'], ['', '이 PC 내용으로 덮어쓰기', 'wkKeep']] };
     else if (lv === 'err') work = { t: '작업 파일 확인', d: wm.name + ' · ' + txt, btns: [['adv', '고급에서 보기']] };
   }
