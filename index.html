@@ -40,7 +40,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .pkitem{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font:inherit}
 .pkitem:hover,.pkitem:focus{border-color:var(--brand);background:var(--brand-50);outline:none}
 .pkitem span{font-size:12px;color:var(--sub)}
-a.btn{text-decoration:none;display:inline-flex;align-items:center}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;color:var(--text)}
 .adv-t td{vertical-align:top;font-size:13px;line-height:1.6}.adv-t td:first-child{width:170px}
 .adv h3{font-size:14px;margin:18px 0 6px;color:var(--text)}
 .adv p,.adv li{font-size:13px;line-height:1.75;color:var(--sub)}
@@ -1807,7 +1807,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.2';
+const MAKER_VER = 'v0.17.3';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2100,7 +2100,7 @@ const WK = (() => {
     if (typeof ST !== 'undefined' && ST.screen === 'home' && $('#todoList')) try { renderTodo(); } catch (e) { }
     const [lv, txt] = statusLine();
     const box = $('#wkBox');
-    if (box) box.innerHTML = !meta ? '' : `<div class="wkst ${lv}"><b title="${esc(meta.name)}">${meta.gd ? '구글 · ' : ''}${esc(meta.name)}</b><span>${txt}</span></div>` +
+    if (box) box.innerHTML = !meta ? '' : `<div class="wkst ${lv}"><b title="${esc(meta.name)}">${meta.gd && !/^구글/.test(meta.name) ? '구글 · ' : ''}${esc(meta.name)}</b><span>${txt}</span></div>` +
       (state === 'perm' ? `<button class="btn sm pri" id="wkResume">${meta && meta.gd ? '구글 다시 연결' : '이어서 쓰기'}</button>` : state === 'none' ? '<button class="btn sm pri" id="wkCreate2">작업 파일 만들기</button>' : state === 'conflict' ? '<button class="btn sm" id="wkGo">해결하기</button>' : '');
     const card = $('#wkCard'); if (!card) return;
     const gg = $('#ggCard'); if (gg) gg.style.display = meta && meta.gd ? 'none' : '';
