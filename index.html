@@ -528,8 +528,14 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
         <div class="h2">작업 파일이란?</div>
         <ul>
           <li>작업 내용을 <b>파일 하나에 자동 저장</b>해요. Chrome 데이터가 지워지거나 PC를 바꿔도 이 파일을 열면 이어져요.</li>
-          <li><b>없어도 돼요.</b> 기준서와 마지막으로 <b>내보낸 엑셀</b>만 있으면 이어서 할 수 있어요.</li>
+          <li><b>없어도 돼요.</b> 기준서와 마지막으로 <b>내보낸 엑셀</b>만 있으면 이어서 할 수 있어요. 단, 대기·거절 신청과 잠근 칸은 엑셀에 없어요.</li>
         </ul>
+        <table class="list adv-t" style="margin-top:10px">
+          <tr><th colspan="2">작업 내용 = 메이커에 들어 있는 것 전부</th></tr>
+          <tr><td><b>설정</b></td><td>병동 이름 · 규칙 · 인원 기준 · 인력 · 공휴일</td></tr>
+          <tr><td><b>근무표</b></td><td>올린 엑셀 · 고친 근무와 자동 생성 결과 · 잠근 칸 · 새로 만든 달</td></tr>
+          <tr><td><b>신청</b></td><td>신청 목록 (반영 · 대기 · 거절)</td></tr>
+        </table>
         <div class="h2" style="margin-top:16px">어디에 만들까요?</div>
         <table class="list adv-t" style="margin-top:6px">
           <tr><th>저장 위치</th><th>쓰는 법</th></tr>
@@ -1791,7 +1797,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.16.1';
+const MAKER_VER = 'v0.16.2';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
