@@ -161,6 +161,8 @@ table.grid{border-collapse:separate;border-spacing:0;font-variant-numeric:tabula
 @keyframes fl{0%{box-shadow:inset 0 0 0 30px rgba(38,48,107,.35)}100%{box-shadow:inset 0 0 0 30px rgba(38,48,107,0)}}
 .cell.swapc{outline:2px dashed var(--n-bg)!important;outline-offset:-3px}
 .cell.histc{opacity:.55;cursor:default}
+/* (v0.20.1) 이전 달 칸: D·E·N 모두 D와 같은 글자색 (N 흰 글자가 안 보이던 문제) */
+.grid td.cell.histc.D,.grid td.cell.histc.E,.grid td.cell.histc.N{color:var(--d)}
 .grid .febstart{border-left:2px solid #98a2b3}
 
 /* side panel */
@@ -1827,7 +1829,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.20';
+const MAKER_VER = 'v0.20.1';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
