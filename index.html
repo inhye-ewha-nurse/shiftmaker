@@ -79,6 +79,13 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;color:var(--te
 #askBody li.sub{list-style:none;margin-left:-4px;color:var(--sub);font-size:12px}
 #askBody p.q{font-weight:700;margin-top:10px}
 #askBody p.nt{color:var(--sub);font-size:12px}
+#askBody .ash{font-weight:700;font-size:13px;margin:12px 0 4px;padding:4px 8px;border-radius:6px}
+#askBody .ash.w{background:#fef0c7;color:#93370d}
+#askBody .ash.c{background:#eef4ff;color:#3538cd}
+#askBody .ash.k{background:#f2f4f7;color:#475467}
+#askBody ul.w li{color:#93370d;font-weight:600}
+#askBody ul.k li{color:var(--sub);font-size:12.5px}
+#askBody{max-height:60vh;overflow:auto}
 .btn.sm{padding:4px 9px;font-size:12px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .kbd{font:11px/1 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:#fff;color:var(--sub)}
@@ -1815,7 +1822,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.11';
+const MAKER_VER = 'v0.18';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -1910,7 +1917,7 @@ const GD = (() => {
     return (j.appProperties || {}).rev || null;
   }
   async function read(id) { return (await call('GET', D + '/files/' + id + '?alt=media')).text(); }
-  const G = { login, forget, hasToken, user, find, create, update, getRev, read, lastName: null };
+  const G = { login, forget, hasToken, user, find, create, update, getRev, read, lastName: null, left: () => tok ? exp - Date.now() : -1, preload: () => loadGis().catch(() => { }) };
   return G;
 })();
 
@@ -2091,12 +2098,24 @@ const WK = (() => {
 
   async function init() {
     meta = await loadMeta();
-    if (meta && meta.gd) { if (GD.hasToken()) await sync(); else { state = 'perm'; render(); } return; }
+    if (meta && meta.gd) { GD.preload(); if (GD.hasToken()) await sync(); else { state = 'perm'; render(); } return; }
     if (!canFS) { meta = null; state = 'nofs'; render(); return; }
     if (!meta || !meta.handle) { meta = null; state = 'none'; render(); return; }
     let p = 'prompt'; try { p = await meta.handle.queryPermission({ mode: 'readwrite' }); } catch (e) { }
     if (p === 'granted') await sync(); else { state = 'perm'; render(); }
   }
+  // 구글 연결 자동 갱신 (v0.18): 토큰이 끝났거나 5분 안에 끝나면, 사용자가 화면을 누르는 순간 같은 계정으로 조용히 다시 받음
+  // (구글 창이 잠깐 떴다 닫힐 수 있음. 실패하면 지금처럼 '다시 연결' 버튼)
+  let autoAt = 0;
+  async function autoRenew() {
+    if (!meta || !meta.gd || busy) return;
+    if (GD.left() > 5 * 60000) return;
+    if (Date.now() - autoAt < 120000) return; autoAt = Date.now();
+    try { await GD.login(meta.gd.email); } catch (e) { autoAt = Date.now() + 10 * 60000; return; }
+    if (state === 'perm' || state === 'error' || meta.dirty) await sync(); else render();
+  }
+  document.addEventListener('pointerdown', e => { const t = e.target; if (t && t.closest && t.closest('#wkResume,#wkRetry,#wkGoogle,#wkUnlink')) return; autoRenew(); }, true);
+  document.addEventListener('keydown', () => autoRenew(), true);
 
   function statusLine() {
     const nm = meta ? esc(meta.name) : '';
@@ -2225,7 +2244,7 @@ async function openSheet(name) {
   ST.yellow = raw.persons.map(p => p.yellow.slice());
   ST.reqAdd = raw.persons.map(p => p.cells.map(() => false));
   ST.grid = raw.persons.map(p => p.cells.slice());
-  ensureStaff();
+  await ensureStaff();
   ST.origHasEmpty = ST.orig.some((r, i) => isMod(i) && r.some(c => !c));
   const sv = await DB.get(stateKey());
   if (sv && sv.T === raw.T && sv.n === raw.persons.length) {
@@ -2237,8 +2256,26 @@ async function openSheet(name) {
   revalidate(); renderAll();
 }
 
-function ensureStaff() {
+// 이름이 조금 다른 같은 사람 찾기: 사번이 같거나, 띄어쓰기·끝의 영문(예: 김민지R)만 다른 이름
+const normName = n => String(n || '').replace(/\s+/g, '').replace(/[A-Za-z]+$/, '');
+function sameCandidate(name, emp, pool) {
+  const e = String(emp || '').trim(), nn = normName(name);
+  if (e) { const hit = pool.find(s => String(s.emp || '').trim() === e); if (hit) return { s: hit, why: '사번 같음' }; }
+  if (nn.length >= 2) { const hits = pool.filter(s => normName(s.name) === nn); if (hits.length === 1) return { s: hits[0], why: '이름 비슷함' }; }
+  return null;
+}
+// 설정의 사람 이름을 새 이름으로 맞춤 (옛 이름은 별칭으로 남김)
+function linkStaffName(s, nv) {
+  const old = s.name; if (!nv || old === nv) return;
+  s.aliases = [...new Set([...(s.aliases || []), old])].filter(a => a !== nv); s.name = nv;
+  (CFG.customRules || []).forEach(r => { ['who', 'a', 'b', 'from', 'to'].forEach(k => { if (r[k] === old) r[k] = nv; }); if (r.type === 'memo') { r.text = (r.text || '').split(old).join(nv); r.parsed = parseMemo(r.text); } });
+  (CFG.avoidHandover || []).forEach(h => { if (h.from === old) h.from = nv; if (h.to === old) h.to = nv; });
+}
+async function ensureStaff() {
   CFG.staff = CFG.staff || [];
+  { const xl = new Set(P().map(p => p.name.trim())); const pool = CFG.staff.filter(s => !s.removedFrom && !xl.has(s.name.trim()) && !(s.aliases || []).some(a => xl.has(a)));
+    const links = []; P().forEach(p => { if (staffCfg(p.name)) return; const c = sameCandidate(p.name.trim(), p.emp, pool.filter(s => !links.some(l => l.s === s))); if (c) links.push({ p, s: c.s, why: c.why }); });
+    if (links.length && await askConfirm({ title: '같은 사람인가요?', ok: '같은 사람이에요', cancel: '다른 사람이에요' }, '엑셀 이름과 기준서(설정) 이름이 조금 달라요.\n' + links.map(l => `- 엑셀 '${l.p.name.trim()}' = 기준서 '${l.s.name}' (${l.why})`).join('\n') + '\n\n같은 사람이면 설정의 이름을 엑셀 이름으로 맞출게요. 다른 사람이면 새 사람으로 추가해요.')) { links.forEach(l => linkStaffName(l.s, l.p.name.trim())); saveCfg(); toast(`이름 ${links.length}명을 엑셀에 맞췄어요`); } }
   let added = 0;
   let empSet = 0; P().forEach(p => { const sc0 = staffCfg(p.name); if (sc0 && p.emp && sc0.emp !== p.emp) { sc0.emp = p.emp; empSet++; } if (!sc0) { CFG.staff.push({ row: p.row, name: p.name.trim(), emp: p.emp || undefined, pref: p.memo && !/그룹/.test(p.memo) ? p.memo : '' }); added++; } });
   if (empSet && !added) saveCfg();
@@ -2287,7 +2324,11 @@ function revalidate() {
     if (x.p != null && x.d != null) { const k = x.p + ',' + x.d; if (ST.cellSev[k] !== 'error') ST.cellSev[k] = x.sev; }
     if (x.p == null && x.d != null && x.sev === 'error') ST.daySev[x.d] = 1;
   });
+  ST.blank = blankInfo(); if (ST.blank && ST.showBlank !== ST.sheet) { ST.cellSev = {}; ST.daySev = {}; }
 }
+// 아직 비어 있는 달: 수정 가능한 칸의 절반 이상이 비어 있으면 오류 대신 '자동 생성' 안내
+function blankInfo() { if (!ST.raw || !ST.grid) return null; let all = 0, empty = 0; ST.grid.forEach((r, i) => { if (!isMod(i)) return; r.forEach(c => { all++; if (!c) empty++; }); }); return all && empty / all >= 0.5 ? { empty, all } : null; }
+const blankHidden = () => !!(ST.blank && ST.showBlank !== ST.sheet);
 
 const score = V => V.summary.error * 100 + (V.summary.warn || 0) * 4;
 
@@ -2379,7 +2420,7 @@ function renderTop() {
   else if (e) { pill.className = 'pill err'; pill.textContent = `오류 ${e}건`; }
   else if (CFG.noGuide && !CFG.staffing) { pill.className = 'pill review'; pill.textContent = '기준서 없음'; }
   else { pill.className = 'pill ok'; pill.textContent = '필수 규칙 통과'; }
-  $('#navErr').textContent = e; $('#navErr').style.display = e ? '' : 'none';
+  $('#navErr').textContent = e; $('#navErr').style.display = e && !blankHidden() ? '' : 'none';
   $('#wardInfo').innerHTML = `${P().length}명 · ${esc(ST.sheet)}<br><span class="faint">${esc(ST.file.name)}</span>`;
 }
 
@@ -2639,7 +2680,7 @@ function renderGrid() {
   ['D', 'E', 'N'].forEach(s => {
     h += `<tr><td class="c-name">${s} 인원</td><td class="c-grp"></td>`;
     if (!hidePrev) M.prevDays.forEach(() => { h += '<td class="hist"></td>'; });
-    M.days.forEach((day, d) => { const n = M.counts[d][s], need = day.req[s] ?? n, alw = n !== need && ST.cntAllowed && ST.cntAllowed.has(d + ',' + s); h += `<td class="${n !== need && !alw ? 'bad' : ''} ${fs2 && fs2.days.has(d) ? 'fc' : ''}" title="기준 ${need}명${alw ? ' · 이번 달 허용함' : ''}">${n !== need && !alw ? n + '/' + need : n}</td>`; });
+    M.days.forEach((day, d) => { const n = M.counts[d][s], need = day.req[s] ?? n, alw = n !== need && ST.cntAllowed && ST.cntAllowed.has(d + ',' + s); h += `<td class="${n !== need && !alw && !blankHidden() ? 'bad' : ''} ${fs2 && fs2.days.has(d) ? 'fc' : ''}" title="기준 ${need}명${alw ? ' · 이번 달 허용함' : ''}">${n !== need && !alw ? n + '/' + need : n}</td>`; });
     h += `<td class="st" colspan="${XL_COLS.length}"></td></tr>`;
   });
   h += '</tfoot></table>';
@@ -2667,10 +2708,13 @@ function baseOff() {
 function renderSummary() {
   const V = ST.V, b = balStats(V, ST.M), fr = fillRate(), bo = baseOff();
   $('#summary').innerHTML = `<div class="sumbox x1" title="수정 가능한 칸 중 채워진 비율">완성도 <b>${fr}%</b></div><div class="sumbox x1" title="주휴 P·Q ${bo.pq}개 + 생휴 G 1개. 여기에 나이트 5개마다 슬립 S 1개, 연차 F가 더해져요. 전월 주휴·N 개수에 따라 사람마다 조금 달라요.">기본 OFF <b>${bo.total}일</b>+S</div>`;
+  if (blankHidden()) { $('#summary').innerHTML += `<div class="sumbox x2" title="빈 칸을 채운 뒤에 검사 결과를 보여 줘요">검사 <b>생성 후</b></div>`; return; }
   $('#summary').innerHTML += `<div class="sumbox ${V.summary.error ? 'e' : 'k'}">오류 <b>${V.summary.error}</b></div><div class="sumbox w">경고 <b>${V.summary.warn || 0}</b></div><div class="sumbox x2">근무 <b>${b.w}</b></div><div class="sumbox x2">N <b>${b.n}</b></div>`;
 }
 function ruleLabel(id) { const r = RULE_INFO[id]; if (r) return id + ' ' + r[1]; const c = (CFG.customRules || []).find(x => x.id === id); return c ? id + ' ' + (c.name || '사용자 규칙') : id; }
 function renderIssues() {
+  $('#issTabs').style.display = blankHidden() ? 'none' : '';
+  if (blankHidden()) { $('#issues').innerHTML = `<div style="padding:16px 14px;line-height:1.7"><b style="font-size:14px">아직 비어 있는 달이에요</b><p class="muted" style="margin:4px 0 12px;font-size:12.5px">빈 칸 ${ST.blank.empty}개. 자동 생성으로 채우면 규칙 검사 결과를 보여 드려요.</p><button class="btn pri" id="blankGen">자동 생성하기</button><div style="margin-top:10px"><button class="btn sm" id="blankShow" style="font-size:11.5px">그래도 지금 검사 결과 보기</button></div></div>`; return; }
   const ord = { error: 0, warn: 1, input: 2, info: 3, allowed: 4 };
   const L = ST.V.issues.map((x, k) => Object.assign({ k }, x)).filter(x => ST.issF === 'all' ? x.sev !== 'allowed' : x.sev === ST.issF).sort((a, b) => ord[a.sev] - ord[b.sev]);
   $$('#issTabs button').forEach(b => { const f = b.dataset.f; const n = f === 'all' ? ST.V.issues.filter(x => x.sev !== 'allowed').length : ST.V.issues.filter(x => x.sev === f).length; b.textContent = ({ all: '전체', error: '오류', warn: '경고', input: '입력값 예외', info: '참고', allowed: '허용' })[f] + ' ' + n; });
@@ -3201,7 +3245,7 @@ function renderRules() {
   $('#ruleList').innerHTML = RULE_GROUPS.map(([g, ids]) => { const body = ids.map(row).join(''); return body ? `<h4>${g}</h4>${body}` : ''; }).join('') +
     `<h4>추가한 규칙</h4>${custom.length ? custom.map(([r, k]) => `<div class="rule ${crLv(r) === 'off' ? 'roff' : ''}"><span class="badge" style="width:46px;text-align:center;flex:none">${esc(r.id)}</span><div class="rn" style="flex:1"><b>${esc(customSentence(r))}</b><p>${r.type === 'memo' ? ((r.parsed || []).length ? '메모 · 알아들은 내용: ' + esc(memoMeaning(r)) : '메모 · 알아듣지 못해 기록만 (편집해서 고쳐 주세요)') : (RTYPES.find(x => x[0] === r.type) || [, ''])[1]}${r.type !== 'memo' || (r.parsed || []).length ? (crLv(r) === 'soft' ? ' · 벌점 ' + (r.weight || 5) : '') : ''}${issueCount(r.id) ? ' · 지금 ' + issueCount(r.id) + '건' : ''}</p></div>${r.type === 'memo' && !(r.parsed || []).length ? '<span class="badge">기록만</span>' : lvSeg('data-crlv', k, crLv(r))}<div class="acts"><button class="icb edit" data-cedit="${k}" title="편집">${ICON_EDIT}</button><button class="icb del" data-crdel="${k}" title="삭제">${ICON_DEL}</button></div></div>`).join('') : '<div class="empty">아직 없어요. 오른쪽 위 "+ 규칙 추가"로 만들어요.</div>'}` +
     (hiddenIds.length ? `<h4>삭제한 기본 규칙</h4><div style="padding:6px 16px 12px">${hiddenIds.map(id => `<span class="badge" style="margin:0 6px 6px 0">${id} ${esc(RULE_INFO[id][1])} <button class="btn sm" data-rrest="${id}" style="margin-left:6px;padding:0 8px">되살리기</button></span>`).join('')}</div>` : '');
-  $('#ruleNote').innerHTML = ST.V ? `지금 근무표 검증: 오류 <b style="color:var(--err)">${ST.V.summary.error}</b> · 경고 <b style="color:var(--warn)">${ST.V.summary.warn || 0}</b> · 등급을 바꾸거나 규칙을 추가하면 바로 다시 검사해요.` : '';
+  $('#ruleNote').innerHTML = ST.V && blankHidden() ? `${monthLabel(ST.sheet)}은 아직 비어 있어서 자동 생성 뒤에 검사 결과를 보여 드려요.` : ST.V ? `지금 근무표 검증: 오류 <b style="color:var(--err)">${ST.V.summary.error}</b> · 경고 <b style="color:var(--warn)">${ST.V.summary.warn || 0}</b> · 등급을 바꾸거나 규칙을 추가하면 바로 다시 검사해요.` : '';
 }
 // 파트장 행: 프로그램에서 넣은 D(신청·직접 입력)는 DZ로. 엑셀 원래 입력값은 그대로 (H01)
 function fixLeaderD() {
@@ -3210,7 +3254,7 @@ function fixLeaderD() {
   (ST.reqList || []).forEach(r => { if (r.code === 'D' && isLeader(r.i)) { r.code = 'DZ'; n++; } });
   if (n) persist(); return n;
 }
-function rulesChanged(msg) { fixLeaderD(); if (msg && !/기준서를 초기화했어요|초기화 전 (규칙|설정)/.test(msg)) { try { localStorage.removeItem(NS + '.cfgBeforeReset'); } catch (e) { } } saveCfg(); revalidate(); renderAll(); if (msg) toast(msg + (ST.V ? ` · 다시 검사: 오류 ${ST.V.summary.error}, 경고 ${ST.V.summary.warn || 0}` : '')); }
+function rulesChanged(msg) { fixLeaderD(); if (msg && !/기준서를 초기화했어요|초기화 전 (규칙|설정)/.test(msg)) { try { localStorage.removeItem(NS + '.cfgBeforeReset'); } catch (e) { } } saveCfg(); revalidate(); renderAll(); if (msg) toast(msg + (ST.V && !blankHidden() ? ` · 다시 검사: 오류 ${ST.V.summary.error}, 경고 ${ST.V.summary.warn || 0}` : '')); }
 function delBtnConfirm(btn) { if (btn.classList.contains('confirm')) return true; btn.classList.add('confirm'); btn.textContent = '삭제'; clearTimeout(btn._t); btn._t = setTimeout(() => renderRules(), 2500); return false; }
 
 function empOf(s) { if (!s) return ''; const p = ST.raw ? P().find(q => q.name.trim() === String(s.name || '').trim()) : null; return String((p && p.emp) || s.emp || '').trim(); }
@@ -3634,23 +3678,50 @@ async function importGuide(file) {
     const nLv = Object.keys(g.levels).filter(id => g.levels[id] !== ruleLv(id)).length;
     const nSt = g.staff.filter(s => staffCfg(s.name)).length, nNew = g.staff.filter(s => !staffCfg(s.name)).length;
     if (!g.staffing && !Object.keys(g.levels).length && !g.staff.length && !g.extra.length && !g.handover.length && !g.holidays.length) { if (json) { rulesChanged('기준서 설정을 반영했어요'); return; } toast('기준서에서 읽을 표를 찾지 못했어요 (인원 표, 규칙 ID 표, 인력 표)'); return; }
+    // 이름이 조금 다른 같은 사람 (사번 같음·이름 비슷함): 지금 이름으로 맞춤
+    const canon = n => ((staffCfg(n) || {}).name || String(n || '')).trim();
+    const curList = []; [...(CFG.staff || []).filter(s => !s.removedFrom).map(s => ({ name: s.name.trim(), emp: s.emp })), ...(ST.raw ? P().filter((p, i) => !isRemoved(i)).map(p => ({ name: p.name.trim(), emp: p.emp })) : [])].forEach(c => { const o = curList.find(q => q.name === c.name); if (!o) curList.push(c); else if (!o.emp && c.emp) o.emp = c.emp; });
+    const links = [];
+    g.staff.forEach(x => { if (curList.some(c => c.name === canon(x.name))) return; const pool = curList.filter(c => !g.staff.some(y => y !== x && canon(y.name) === c.name) && !links.some(l => l.to === c.name)); const c = sameCandidate(x.name.trim(), x.emp, pool); if (c) links.push({ x, from: x.name.trim(), to: c.s.name, why: c.why }); });
+    links.forEach(l => { l.x.name = l.to; g.handover.forEach(h => { if (h.from === l.from) h.from = l.to; if (h.to === l.from) h.to = l.to; }); });
     // 인원 비교, 파트장·그룹 변화
-    const nowNames = [...new Set([...(CFG.staff || []).filter(s => !s.removedFrom).map(s => s.name.trim()), ...(ST.raw ? P().filter((p, i) => !isRemoved(i)).map(p => p.name.trim()) : [])])];
-    const gNames = new Set(g.staff.map(x => x.name.trim()));
-    const onlyGuide = g.staff.filter(x => !nowNames.includes(x.name.trim())).map(x => x.name), notInGuide = g.staff.length ? nowNames.filter(n => !gNames.has(n)) : [];
-    const hoGone = g.staff.length ? (CFG.avoidHandover || []).filter(h => !g.handover.some(x => x.from === h.from && x.to === h.to)) : [];
+    const nowNames = curList.map(c => c.name);
+    const gNames = new Set(g.staff.map(x => canon(x.name)));
+    const onlyGuide = g.staff.filter(x => !nowNames.includes(canon(x.name))).map(x => x.name), notInGuide = g.staff.length ? nowNames.filter(n => !gNames.has(n)) : [];
+    const hoGone = g.staff.length ? (CFG.avoidHandover || []).filter(h => !g.handover.some(x => canon(x.from) === canon(h.from) && canon(x.to) === canon(h.to))) : [];
+    const hoNew = g.handover.filter(h => !(CFG.avoidHandover || []).some(x => canon(x.from) === canon(h.from) && canon(x.to) === canon(h.to)));
     const leaderOff = g.staff.filter(x => !x.role && (staffCfg(x.name) || {}).role === '파트장').map(x => x.name), leaderOn = g.staff.filter(x => x.role && staffCfg(x.name) && staffCfg(x.name).role !== '파트장').map(x => x.name);
     const gGroups = [...new Set(g.staff.filter(x => x.group && x.group !== 'A').map(x => x.group))], oldGroups = customGroups();
     const allRules = [...LS.expandRules(CFG.customRules || []), ...g.extra.flatMap(x => x.parsed)], grpRule = gr => allRules.some(r => r.grp === gr || r.who === 'g:' + gr);
-    const grpTxt = (gGroups.length ? '\n- 그룹: ' + gGroups.map(gr => gr + ' ' + g.staff.filter(x => x.group === gr).length + '명' + (oldGroups.includes(gr) ? '' : ' (새 그룹)') + (grpRule(gr) ? '' : ' · 이 그룹에 적용할 규칙이 기준서에 없어요')).join(', ') : '') + (g.staff.length && oldGroups.filter(gr => !gGroups.includes(gr)).length ? '\n- 없어지는 그룹: ' + oldGroups.filter(gr => !gGroups.includes(gr)).join(', ') + ' (그 사람들은 기준서대로 바뀜)' : '');
-    const cmpTxt = (leaderOff.length ? '\n- 파트장 해제: ' + leaderOff.join(', ') + ' (일별 인원에 다시 넣어요)' : '') + (leaderOn.length ? '\n- 파트장 지정: ' + leaderOn.join(', ') + ' (일별 인원에서 빼요)' : '') + grpTxt
-      + (onlyGuide.length || notInGuide.length || hoGone.length ? '\n\n지금 설정과 다른 점' + (onlyGuide.length ? '\n- 기준서에만 있는 사람 ' + onlyGuide.length + '명: ' + onlyGuide.join(', ') + ' (새 사람으로 추가)' : '') + (notInGuide.length ? '\n- 기준서에 없는 사람 ' + notInGuide.length + '명: ' + notInGuide.join(', ') + (ST.raw ? ' (근무표에는 그대로 있어요. 빼려면 인력 화면에서 삭제)' : ' (설정에 그대로 둬요)') : '') + (hoGone.length ? '\n- 기준서에 없는 인계 피하기: ' + hoGone.map(h => h.from + ' → ' + h.to).join(', ') + ' (그대로 둬요. 규칙 설정의 특수 관계에서 지울 수 있어요)' : '') : '');
     const exOk = g.extra.filter(x => x.parsed.length), exBad = g.extra.filter(x => !x.parsed.length);
-    const exTxt = g.extra.length ? `\n- 기준서에 추가된 규칙 ${g.extra.length}개${exOk.length ? '\n' + exOk.map(x => '   ' + x.gid + ' ' + (x.title ? x.title + ': ' : '') + x.parsed.map(customSentence).join(' / ')).join('\n') : ''}${exBad.length ? '\n   알아듣지 못함 (기록만): ' + exBad.map(x => x.gid + ' ' + x.text).join(', ') : ''}` : '';
-    if (!await askConfirm({ title: '기준서 반영', ok: '반영하기', wide: true }, `기준서 표에서 읽은 내용\n- 일별 인원 기준: ${g.staffing ? '있음' : '없음'}\n- 규칙 ${Object.keys(g.levels).length}개 (등급이 바뀌는 규칙 ${nLv}개, ${CFG.noGuide ? (() => { const miss = Object.keys(RULE_INFO).filter(id => !ALWAYS.includes(id) && !g.levels[id]); return miss.length ? '기준서에 없는 규칙 ' + miss.join(', ') + '은 꺼진 채로' : '모든 규칙이 기준서에 있음'; })() : '기준서에 없는 기본 규칙은 그대로'})\n- 인력 ${g.staff.length}명 (기존 ${nSt}명 갱신, 새 사람 ${nNew}명은 추가 목록으로)\n- 공휴일: ${g.holidays.length ? '기준서 목록 ' + g.holidays.length + '개로 바꿈' + (() => { const cur = CFG.holidays || [], add = g.holidays.filter(h => !cur.includes(h)).length, del = cur.filter(h => !g.holidays.includes(h)).length; return add || del ? ' (추가 ' + add + '개, 빠짐 ' + del + '개)' : ' (지금 목록과 같음)'; })() : '기준서에 공휴일 목록이 없어 지금 목록 유지'}${g.handover.length ? '\n- 인계 피하기: ' + g.handover.map(h => h.from + ' → ' + h.to).join(', ') : ''}${exTxt}${cmpTxt}\n\n반영할까요?`)) return;
+    const chg = [], chk = [], same = [];
+    // 확인해 주세요
+    links.forEach(l => chk.push(`같은 사람으로 봐요: 기준서 '${l.from}' = 지금 '${l.to}' (${l.why})`));
+    if (onlyGuide.length) chk.push('기준서에만 있는 사람 ' + onlyGuide.length + '명: ' + onlyGuide.join(', ') + ' (새 사람으로 추가)');
+    if (notInGuide.length) chk.push('기준서에 없는 사람 ' + notInGuide.length + '명: ' + notInGuide.join(', ') + (ST.raw ? ' (근무표에는 그대로 있어요. 빼려면 인력 화면에서 삭제)' : ' (설정에 그대로 둬요)'));
+    if (hoGone.length) chk.push('기준서에 없는 인계 피하기: ' + hoGone.map(h => h.from + ' → ' + h.to).join(', ') + ' (그대로 둬요. 규칙·설정의 특수 관계에서 지울 수 있어요)');
+    gGroups.filter(gr => !grpRule(gr)).forEach(gr => chk.push(gr + ': 이 그룹에 적용할 규칙이 기준서에 없어요 (6.1 추가 규칙 표에 적어 주세요)'));
+    if (exBad.length) chk.push('알아듣지 못한 추가 규칙 (기록만 해요): ' + exBad.map(x => x.gid + ' ' + x.text).join(', '));
+    // 바뀌는 것 / 그대로인 것
+    const stSame = g.staffing && Object.keys(g.staffing).every(k => JSON.stringify(g.staffing[k]) === JSON.stringify((CFG.staffing || {})[k]));
+    if (!g.staffing) same.push('일별 인원 기준 (기준서에 표가 없어 지금 기준 유지)'); else if (stSame) same.push('일별 인원 기준'); else chg.push('일별 인원 기준을 기준서 4장 표대로 바꿔요');
+    const lvIds = Object.keys(g.levels).filter(id => g.levels[id] !== ruleLv(id));
+    if (lvIds.length) chg.push('규칙 등급 ' + lvIds.length + '개: ' + lvIds.map(id => id + ' ' + LV_NAME[g.levels[id]]).join(', ')); else if (Object.keys(g.levels).length) same.push('규칙 ' + Object.keys(g.levels).length + '개 등급');
+    if (CFG.noGuide) { const miss = Object.keys(RULE_INFO).filter(id => !ALWAYS.includes(id) && !g.levels[id]); if (miss.length) chg.push('기준서에 없는 규칙 ' + miss.join(', ') + '은 꺼 둬요'); } else same.push('기준서에 없는 기본 규칙');
+    if (g.staff.length) chg.push('인력 ' + g.staff.length + '명: 그룹·수정금지·근무 조건·사번을 기준서대로');
+    if (leaderOff.length) chg.push('파트장 해제: ' + leaderOff.join(', ') + ' (일별 인원에 다시 넣어요)');
+    if (leaderOn.length) chg.push('파트장 지정: ' + leaderOn.join(', ') + ' (일별 인원에서 빼요)');
+    if (gGroups.length) chg.push('그룹: ' + gGroups.map(gr => gr + ' ' + g.staff.filter(x => x.group === gr).length + '명' + (oldGroups.includes(gr) ? '' : ' (새 그룹)')).join(', '));
+    { const gone = g.staff.length ? oldGroups.filter(gr => !gGroups.includes(gr)) : []; if (gone.length) chg.push('없어지는 그룹: ' + gone.join(', ')); }
+    if (g.holidays.length) { const cur = CFG.holidays || [], add = g.holidays.filter(h => !cur.includes(h)).length, del = cur.filter(h => !g.holidays.includes(h)).length; if (add || del) chg.push('공휴일: 기준서 목록 ' + g.holidays.length + '개로 (추가 ' + add + '개, 빠짐 ' + del + '개)'); else same.push('공휴일 ' + g.holidays.length + '개'); } else same.push('공휴일 (기준서에 목록이 없어 지금 목록 유지)');
+    if (hoNew.length) chg.push('인계 피하기 추가: ' + hoNew.map(h => h.from + ' → ' + h.to).join(', ')); else if (g.handover.length) same.push('인계 피하기 ' + g.handover.length + '쌍');
+    if (exOk.length) chg.push('기준서 추가 규칙 ' + exOk.length + '개\n' + exOk.map(x => '   ' + x.gid + ' ' + (x.title ? x.title + ': ' : '') + x.parsed.map(customSentence).join(' / ')).join('\n'));
+    const sec = (t, a) => a.length ? '\n## ' + t + '\n' + a.map(x => '- ' + x).join('\n') : '';
+    if (!await askConfirm({ title: '기준서 반영', ok: '반영하기', wide: true }, (chk.length ? '확인할 것이 ' + chk.length + '가지 있어요.' : '기준서 내용을 메이커 설정에 반영해요.') + sec('확인해 주세요', chk) + sec('바뀌는 것', chg) + sec('그대로인 것', same) + '\n\n반영할까요?')) return;
     if (g.staffing) CFG.staffing = Object.assign({}, CFG.staffing, g.staffing);
     CFG.ruleLevels = Object.assign({}, CFG.ruleLevels, g.levels); Object.keys(g.levels).forEach(id => { if (CFG.ruleHidden) delete CFG.ruleHidden[id]; });
     g.staff.forEach(x => { let s = staffCfg(x.name); if (!s) { s = { name: x.name, fromGuide: true }; if (x.isNew) s.added = true; CFG.staff.push(s); } if (x.row) s.row = x.row; if (x.role) { s.role = '파트장'; s.countInStaffing = false; delete s.group; } else { if (s.role === '파트장') { delete s.role; delete s.countInStaffing; if (s.shifts && !s.shifts.some(c => ['D', 'E', 'N'].includes(c))) delete s.shifts; } if (x.group) s.group = x.group; else delete s.group; } if (x.emp) s.emp = x.emp; if (x.locked != null) s.locked = x.locked; if (x.pref) s.pref = x.pref; if (x.shifts && x.shifts.length) s.shifts = x.shifts; if (x.noG) s.noG = true; });
+    links.forEach(l => { const s = staffCfg(l.to); if (s) s.aliases = [...new Set([...(s.aliases || []), l.from])].filter(a => a !== s.name); });
     if (g.holidays.length) { CFG.holidays = g.holidays.slice().sort(); CFG.holidayNames = Object.assign({}, g.holNames); CFG.holSrc = 'guide'; CFG.holidaysAtGuide = CFG.holidays.slice(); }
     const cr = CFG.customRules = CFG.customRules || [];
     g.extra.forEach(x => { let r = cr.find(q => q.gid === x.gid); if (!r) { r = { id: 'C' + String(cr.reduce((a, q) => Math.max(a, +String(q.id).slice(1) || 0), 0) + 1).padStart(2, '0'), gid: x.gid }; cr.push(r); }
@@ -3694,12 +3765,12 @@ async function exportXlsx() {
     // 1) 엑셀에 있는 이번 달 바뀐 칸
     if (!ST.raw.virtual) {
       const r = changesFor(ST.raw, ST.grid, ST.reqAdd, ST.orig, false);
-      if (r.ch.length) { if (ST.V.summary.error && !await askConfirm({ title: '엑셀 내보내기', ok: '그래도 내보내기' }, `${monthLabel(ST.sheet)}에 필수 규칙 오류가 ${ST.V.summary.error}건 남아 있어요. 그래도 내보낼까요?`)) return; z = XlsxIO.writeCellsZ(z, book, ST.sheet, r.ch); total += r.ch.length; pending += r.pending; notes.push(`${ST.sheet} ${r.ch.length}칸`); }
+      if (r.ch.length) { if (ST.V.summary.error && !await askConfirm({ title: '엑셀 내보내기', ok: '그래도 내보내기' }, ST.blank ? `${monthLabel(ST.sheet)}은 아직 빈 칸이 ${ST.blank.empty}개 있어요 (자동 생성 전). 그래도 내보낼까요?` : `${monthLabel(ST.sheet)}에 필수 규칙 오류가 ${ST.V.summary.error}건 남아 있어요. 그래도 내보낼까요?`)) return; z = XlsxIO.writeCellsZ(z, book, ST.sheet, r.ch); total += r.ch.length; pending += r.pending; notes.push(`${ST.sheet} ${r.ch.length}칸`); }
     }
     // 2) 새로 만든 달: 앞 달 시트를 본떠 시트 추가
     for (const nm of virtNames) {
       const v = ST.virt[nm]; const { raw, grid, reqAdd } = await sheetGridOf(nm);
-      if (nm === ST.sheet && ST.V.summary.error && !await askConfirm({ title: '엑셀 내보내기', ok: '그래도 내보내기' }, `${monthLabel(nm)}에 필수 규칙 오류가 ${ST.V.summary.error}건 남아 있어요. 그래도 내보낼까요?`)) return;
+      if (nm === ST.sheet && ST.V.summary.error && !await askConfirm({ title: '엑셀 내보내기', ok: '그래도 내보내기' }, ST.blank ? `${monthLabel(nm)}은 아직 빈 칸이 ${ST.blank.empty}개 있어요 (자동 생성 전). 그래도 내보낼까요?` : `${monthLabel(nm)}에 필수 규칙 오류가 ${ST.V.summary.error}건 남아 있어요. 그래도 내보낼까요?`)) return;
       const bsh = book.sheets.find(s => s.name === v.base); if (!bsh) throw new Error(v.base + ' 시트를 찾을 수 없어요');
       const braw = XlsxIO.readMonth(z, book, v.base);
       const ys = new Set(book.xfs.map((x, k) => x.yellow ? k : -1).filter(k => k >= 0));
@@ -4002,6 +4073,8 @@ function bind() {
     if (t.id === 'resetBtn') { resetToOrig(); return; }
     if (t.id === 'printBtn') { printGrid(); return; }
     if (t.id === 'advBtn') { CFG.autoAdvance = CFG.autoAdvance === false; saveCfg(); t.classList.toggle('on', CFG.autoAdvance !== false); toast(CFG.autoAdvance !== false ? '입력하면 다음 날로 이동해요' : '입력해도 그 자리에 있어요'); return; }
+    if (t.closest('#blankGen')) { if (typeof appReady === 'function' && !appReady()) { toast(lockMsg('grid')); return; } openWiz(); return; }
+    if (t.closest('#blankShow')) { ST.showBlank = ST.sheet; revalidate(); renderAll(); return; }
     const gs = t.closest('#grpSeg button'); if (gs) { ST.grp = gs.dataset.g; $$('#grpSeg button').forEach(x => x.classList.toggle('on', x === gs)); renderGrid(); return; }
     const it = t.closest('#issTabs button'); if (it) { ST.issF = it.dataset.f; $$('#issTabs button').forEach(x => x.classList.toggle('on', x === it)); renderIssues(); return; }
     // 마법사
@@ -4106,10 +4179,11 @@ function showCapture() { }
 var _askRes = null;
 function askConfirm(o, text) {
   o = o || {}; if (_askRes) _askRes(false);
-  const lines = String(text || '').split('\n'); let h = '', ul = '';
-  const flush = () => { if (ul) { h += '<ul>' + ul + '</ul>'; ul = ''; } };
+  const lines = String(text || '').split('\n'); let h = '', ul = '', sc = '';
+  const flush = () => { if (ul) { h += '<ul class="' + sc + '">' + ul + '</ul>'; ul = ''; } };
   lines.forEach((ln, k) => {
     if (!ln.trim()) return;
+    if (/^## /.test(ln)) { flush(); const t = ln.slice(3).trim(); sc = /확인/.test(t) ? 'w' : /그대로/.test(t) ? 'k' : 'c'; h += '<div class="ash ' + sc + '">' + esc(t) + '</div>'; return; }
     if (/^- /.test(ln)) { ul += '<li>' + esc(ln.slice(2)) + '</li>'; return; }
     if (/^\s{2,}/.test(ln)) { ul += '<li class="sub">' + esc(ln.trim()) + '</li>'; return; }
     flush();
