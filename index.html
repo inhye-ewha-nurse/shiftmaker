@@ -1827,7 +1827,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.19';
+const MAKER_VER = 'v0.20';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2193,8 +2193,13 @@ function toast(m, act, fn) { const t = $('#toast'); t.innerHTML = ''; t.append(m
 async function openFile(file) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await loadWorkbook(file.name, bytes, true);
-    if (WK.state === 'none') toast(file.name + ' 열었어요 · 작업 파일을 만들면 드라이브에 자동 저장돼요', '작업 파일 만들기', () => WK.create());
+    { const z0 = await XlsxIO.unzip(bytes); const b0 = XlsxIO.parseBook(z0); if (!b0.sheets.some(s => /^\d{4}\.\d{1,2}$/.test(s.name))) throw new Error('YYYY.MM 형식의 시트가 없어요'); }
+    if (!await askKeepReqs(file.name)) return;
+    ST.keptNote = null; ST.opening = true;
+    try { await loadWorkbook(file.name, bytes, true); } finally { ST.opening = false; }
+    const kn = ST.keptNote; ST.keptNote = null;
+    if (kn) toast(file.name + ' 열었어요 · ' + kn.msg, kn.undo ? '되돌리기' : null, undo);
+    else if (WK.state === 'none') toast(file.name + ' 열었어요 · 작업 파일을 만들면 드라이브에 자동 저장돼요', '작업 파일 만들기', () => WK.create());
     else toast(file.name + ' 열었어요');
   } catch (e) { console.error(e); toast('파일을 열 수 없어요: ' + e.message); }
 }
@@ -2211,6 +2216,99 @@ async function loadWorkbook(name, bytes, save) {
   const last = await DB.get('lastSheet:' + name);
   const pick = last && sheets.includes(last) ? last : (sheets.find(s => ST.sheetInfo[s].fill < ST.sheetInfo[s].tot) || sheets[sheets.length - 1]);
   await openSheet(pick);
+}
+/* (v0.20) 신청 오프 남겨 두기: 근무표를 지우거나 다시 올려도 신청 오프를 지울지 남길지 물어봄
+   보관: DB 'keptReq:YYYY.MM' = { from: 엑셀 이름, at, ok: 다시 넣기로 정했는지, items: [{ name, xname, emp, d, code, memo, src, status, ts }] }
+   사람은 칸 번호 대신 이름·사번으로 기록 (새 엑셀에서 순서가 바뀌어도 같은 사람에게 들어가게) */
+const reqCnt = kept => Object.values(kept).reduce((a, b) => a + b.length, 0);
+const reqMonSum = kept => Object.keys(kept).sort().map(s => s + ' ' + kept[s].length + '건').join(', ');
+async function flushState() { clearTimeout(saveT); if (ST.file && ST.raw && ST.sheet) await DB.set(stateKey(), { T: ST.raw.T, n: P().length, grid: ST.grid, reqAdd: ST.reqAdd, locks: [...ST.locks], reqList: ST.reqList || [], allow: [...ST.allow], approved: [...(ST.approved || new Map())] }); }
+function fileMonthStates(fn) { // 지금 열린 엑셀의 달별 [시트, 저장 상태, 엑셀 원본]
+  return (ST.sheets || []).map(async s => {
+    const sv = s === ST.sheet ? { T: ST.raw.T, n: P().length, grid: ST.grid, reqAdd: ST.reqAdd, reqList: ST.reqList || [] } : await DB.get('state:' + ST.file.name + ':' + s);
+    if (!sv) return null;
+    let raw = null; try { raw = s === ST.sheet ? ST.raw : rawForPrev(s); } catch (e) { }
+    if (!raw || sv.T !== raw.T || sv.n !== raw.persons.length) return null;
+    return fn(s, sv, raw);
+  });
+}
+async function collectFileReqs() {
+  const out = {}; if (!ST.file) return out;
+  await Promise.all(fileMonthStates((s, sv, raw) => {
+    const who = i => { const p = raw.persons[i]; const sc = staffCfg(p.name); return { name: (sc ? sc.name : p.name).trim(), xname: (p.xname || p.name).trim(), emp: String(p.emp || (sc && sc.emp) || '').trim() }; };
+    const items = [], rl = sv.reqList || [];
+    rl.forEach(r => { if (raw.persons[r.i]) items.push(Object.assign(who(r.i), { d: r.d, code: r.code, memo: r.memo || '', src: r.src || '', status: r.status || '반영', ts: r.ts })); });
+    (sv.reqAdd || []).forEach((row, i) => (row || []).forEach((on, d) => { if (on && raw.persons[i] && sv.grid[i][d] && !rl.some(x => x.i === i && x.d === d && x.status === '반영')) items.push(Object.assign(who(i), { d, code: sv.grid[i][d], memo: '', src: '직접', status: '반영' })); }));
+    if (items.length) out[s] = items;
+  }));
+  return out;
+}
+// 지금 엑셀의 모든 달에서 신청(목록·신청으로 바뀐 칸)만 지움. 수정한 칸·새로 만든 달은 그대로
+async function dropFileReqs() {
+  if (!ST.file) return; await flushState();
+  await Promise.all(fileMonthStates(async (s, sv, raw) => {
+    const key = 'state:' + ST.file.name + ':' + s;
+    const v = s === ST.sheet ? await DB.get(key) : sv; if (!v) return;
+    (v.reqAdd || []).forEach((row, i) => (row || []).forEach((on, d) => { if (on) { v.grid[i][d] = raw.persons[i].cells[d] || ''; row[d] = false; } }));
+    v.reqList = []; await DB.set(key, v);
+  }));
+}
+async function keptAll() { const o = {}; for (const k of await DB.keys()) if (String(k).startsWith('keptReq:')) { const v = await DB.get(k); if (v && (v.items || []).length) o[String(k).slice(8)] = v; } return o; }
+async function stashReqs(kept, from, ok) {
+  for (const [s, items] of Object.entries(kept)) {
+    const old = await DB.get('keptReq:' + s), seen = new Set();
+    const all = ((old && old.items) || []).concat(items).filter(it => { const k = [it.name, it.d, it.code, it.status].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+    await DB.set('keptReq:' + s, { from, at: Date.now(), ok: !!ok, items: all });
+  }
+}
+// 근무표 엑셀을 올릴 때: 지금 근무표의 신청, 전에 남겨 둔 신청을 다시 넣을지 물어봄. 취소면 false (올리지 않음)
+async function askKeepReqs(newName) {
+  const cur = ST.file ? await collectFileReqs() : {}, nCur = reqCnt(cur);
+  const kp = await keptAll(), pend = {}; Object.entries(kp).forEach(([s, v]) => { if (!v.ok) pend[s] = v.items; });
+  const nPend = reqCnt(pend);
+  if (!nCur && !nPend) return true;
+  const lines = [];
+  if (nCur) lines.push(`지금 근무표('${ST.file.name}')에 넣은 신청 오프가 ${nCur}건 있어요 (${reqMonSum(cur)}).`);
+  if (nPend) lines.push(`근무표를 지울 때 남겨 둔 신청 오프가 ${nPend}건 있어요 (${reqMonSum(pend)}).`);
+  lines.push(`새로 올리는 '${newName}'에 이 신청 오프를 다시 넣을까요?`);
+  const c = await askPick({ title: '신청 오프는 어떻게 할까요?' }, lines.join('\n'), [
+    { t: '신청 오프 다시 넣기', d: '새 근무표의 같은 달·같은 사람에게 넣어요. 엑셀의 노란 칸과 겹치면 대기로 둬요.' },
+    { t: '신청 오프 지우기', d: '새 엑셀의 노란 칸만 신청으로 써요. 되돌릴 수 없어요.' }]);
+  if (c === null) return false;
+  if (c === 0) {
+    if (nCur) await stashReqs(cur, ST.file.name, true);
+    for (const [s, v] of Object.entries(kp)) if (!v.ok) await DB.set('keptReq:' + s, Object.assign(v, { ok: true }));
+  } else {
+    if (nCur) await dropFileReqs();
+    for (const s of Object.keys(kp)) await DB.del('keptReq:' + s);
+  }
+  return true;
+}
+// 달을 열 때: 다시 넣기로 정한 신청을 이 달에 넣음 (이미 있는 것은 건너뜀)
+async function applyKeptReqs() {
+  const key = 'keptReq:' + ST.sheet, k = await DB.get(key);
+  if (!k || !k.ok || !(k.items || []).length) return;
+  const list = [], miss = new Set(); let wait = 0, out = 0;
+  k.items.forEach(it => {
+    if (!(it.d >= 0 && it.d < ST.raw.T)) { out++; return; }
+    let i = findPersonReq(it.name, it.emp); if (i < 0 && it.xname) i = findPerson(it.xname);
+    if (i < 0) { miss.add(it.name); return; }
+    const d = it.d, code = codeFor(i, it.code);
+    if ((ST.reqList || []).some(q => q.i === i && q.d === d && q.code === code)) return;
+    if (it.status === '반영' && (ST.yellow[i][d] || ST.reqAdd[i][d]) && ST.grid[i][d] === code) return;
+    let status = it.status || '반영';
+    if (status === '반영' && ST.yellow[i][d] && ST.grid[i][d] && ST.grid[i][d] !== code) { status = '대기'; wait++; }
+    list.push({ i, d, code, memo: it.memo || '', src: it.src || '이전 근무표', status, ts: it.ts });
+  });
+  await DB.del(key);
+  if (list.length) {
+    const H = { ch: [], req: [], rlAdd: [], label: `이전 신청 오프 ${list.length}건 다시 넣기` };
+    list.forEach(it => { const r = { id: Date.now().toString(36) + '-' + (reqSeq++), i: it.i, d: it.d, code: it.code, memo: it.memo, src: it.src, status: it.status, ts: it.ts || Date.now() }; ST.reqList.push(r); H.rlAdd.push(r.id); if (r.status === '반영') cellApplyReq(r, true, H); });
+    pushHist(H); persist(); revalidate(); renderAll();
+  }
+  const kmsg = `${ST.sheet} 이전 신청 오프 ${list.length}건을 다시 넣었어요` + (wait ? ` · 엑셀 노란 칸과 겹친 ${wait}건은 대기로` : '') + (miss.size ? ` · 못 찾은 사람: ${[...miss].join(', ')}` : '') + (out ? ` · 이 달에 없는 날 ${out}건 뺌` : '');
+  if (!list.length && !miss.size) return;
+  if (ST.opening) ST.keptNote = { msg: kmsg, undo: !!list.length }; else toast(kmsg, list.length ? '되돌리기' : null, undo);
 }
 function sheetStat(r, grid) {
   let tot = 0, fill = 0, yel = 0;
@@ -2259,6 +2357,7 @@ async function openSheet(name) {
   fixLeaderD();
   DB.set('lastSheet:' + ST.file.name, name);
   revalidate(); renderAll();
+  await applyKeptReqs();
 }
 
 // 이름이 조금 다른 같은 사람 찾기: 사번이 같거나, 띄어쓰기·끝의 영문(예: 김민지R)만 다른 이름
@@ -2522,11 +2621,21 @@ function renderTodo() {
 
 async function closeFile() {
   if (!ST.file) return;
-  if (!await askConfirm({ title: '엑셀 파일 지우기', ok: '지우기', danger: true }, `'${ST.file.name}' 파일과 이 파일로 작업한 내용(수정한 칸, 신청 목록, 새로 만든 달)을 이 PC에서 지울까요? (작업 파일에서도 지워져요)\n원본 엑셀 파일은 그대로 남아요. 인력·규칙 설정은 지우지 않아요.`)) return;
+  const kept = await collectFileReqs(), nReq = reqCnt(kept);
+  let keep = false;
+  if (nReq) {
+    const c = await askPick({ title: '엑셀 파일 지우기' }, `'${ST.file.name}' 파일과 이 파일로 작업한 내용(수정한 칸, 새로 만든 달)을 이 PC와 작업 파일에서 지워요. 원본 엑셀 파일과 인력·규칙 설정은 그대로예요.\n이 근무표에 넣은 신청 오프가 ${nReq}건 있어요 (${reqMonSum(kept)}). 신청 오프도 지울까요?`, [
+      { t: '신청 오프는 남기고 지우기', d: '근무표를 다시 올릴 때 신청 오프를 다시 넣을지 물어봐요.' },
+      { t: '신청 오프도 함께 지우기', d: '신청 목록까지 모두 지워요. 되돌릴 수 없어요.' }]);
+    if (c === null) return; keep = c === 0;
+  } else if (!await askConfirm({ title: '엑셀 파일 지우기', ok: '지우기', danger: true }, `'${ST.file.name}' 파일과 이 파일로 작업한 내용(수정한 칸, 새로 만든 달)을 이 PC에서 지울까요? (작업 파일에서도 지워져요)\n원본 엑셀 파일은 그대로 남아요. 인력·규칙 설정은 지우지 않아요.`)) return;
+  clearTimeout(saveT);
+  if (keep) { await stashReqs(kept, ST.file.name, false); const kp = await keptAll(); for (const [s, v] of Object.entries(kp)) if (v.ok) await DB.set('keptReq:' + s, Object.assign(v, { ok: false })); }
+  else for (const s of Object.keys(await keptAll())) await DB.del('keptReq:' + s);
   const name = ST.file.name, keys = await DB.keys();
   for (const k of keys) if (k === 'wb' || k === 'lastSheet:' + name || k === 'vm:' + name || String(k).startsWith('state:' + name + ':')) await DB.del(k);
   Object.assign(ST, { file: null, z: null, book: null, sheets: [], sheet: null, raw: null, orig: null, input: null, yellow: null, reqAdd: null, grid: null, locks: new Set(), hist: [], sel: null, V: null, M: null, sheetInfo: {}, virt: {}, allow: new Set(), focus: null, reqList: [] });
-  go('home'); toast('업로드한 파일을 지웠어요');
+  go('home'); toast(keep ? `업로드한 파일을 지웠어요 · 신청 오프 ${nReq}건은 남겨 뒀어요` : '업로드한 파일을 지웠어요');
 }
 async function sheetGridOf(name) {
   if (name === ST.sheet) return { raw: ST.raw, grid: ST.grid, reqAdd: ST.reqAdd };
@@ -4288,7 +4397,7 @@ function dlSample(k) {
 function askPick(o, text, items) {
   if (_askRes) _askRes(false);
   $('#askTitle').textContent = (o && o.title) || '고르기';
-  $('#askBody').innerHTML = '<p>' + esc(text) + '</p><div class="pklist">' + items.map((it, i) => `<button class="pkitem" data-pick="${i}"><b>${esc(it.t)}</b><span>${esc(it.d || '')}</span></button>`).join('') + '</div>';
+  $('#askBody').innerHTML = String(text || '').split('\n').map(t => '<p>' + esc(t) + '</p>').join('') + '<div class="pklist">' + items.map((it, i) => `<button class="pkitem" data-pick="${i}"><b>${esc(it.t)}</b><span>${esc(it.d || '')}</span></button>`).join('') + '</div>';
   $('#askBox').style.width = 'min(520px,100%)';
   const ok = $('#askOk'), cc = $('#askCancel'); ok.style.display = 'none'; cc.textContent = '취소';
   $('#askmod').classList.add('on');
