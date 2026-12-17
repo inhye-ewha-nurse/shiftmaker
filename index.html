@@ -1815,7 +1815,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.17.8';
+const MAKER_VER = 'v0.17.9';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -3504,7 +3504,7 @@ async function exportGuide() {
   const jl = v => JSON.stringify(v).replace(/,"/g, ', "').replace(/":/g, '": ');
   const code = ['{', '  "ward": ' + JSON.stringify(ward) + ',', '  "holidays": ' + jl(hols) + ',', '  "staffing": {'].concat(['mon_wed', 'thu_fri', 'sun', 'sat', 'holiday'].filter(k => st[k]).map((k, i, a) => '    "' + k + '": ' + jl(st[k]) + (i < a.length - 1 ? ',' : '')), ['  },', '  "staff": "3장 인원 구성 표 참고",', '  "avoidHandover": ' + (ho.length ? '"6장 S04 참고"' : '[]') + ',', '  "limits": ' + jl(L) + ',', '  "offPriority": ' + jl(c.offPriority || ['P', 'Q', 'G', 'S', 'F']) + ',', '  "weights": ' + jl(Object.assign({}, DEFAULT_CFG.weights, c.weights || {})), '}']);
   const B = [
-    { title }, { meta: '버전 ' + ver + '  |  작성일 ' + hist[0][1] + ' (내보낸 날짜 ' + ds + ')  |  용도: 근무표 자동 생성 프로그램의 기준 문서' },
+    { title },
     { h1: '1. 문서 개요' }, { h2: '1.1 목적' },
     { p: (ward || '병동') + ' 월간 3교대 근무표를 자동으로 만드는 프로그램이 따라야 할 입력 형식, 근무 규칙, 배정 순서, 검증 기준을 한 문서로 정리한다. 프로그램의 모든 판단은 이 문서를 기준으로 하며, 규칙이 바뀌면 이 문서를 먼저 고친다.' },
     { h2: '1.2 근거 자료' }, { ul: ['근무표 메이커 설정 (' + ds + ' 내보냄): 일별 필요 인원, 규칙 등급과 값, 인력, 특수 관계, 공휴일'].concat(['병동 근무표 엑셀: 시트 구조, 수식, 범례 색상']) },
