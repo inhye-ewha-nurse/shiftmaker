@@ -630,10 +630,10 @@ select.wl{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:in
           </div>
           <div class="card" style="padding:16px">
             <div class="h2" style="margin-bottom:4px">엑셀로 한꺼번에 등록</div>
-            <p class="muted" style="margin:0 0 10px;font-size:12px">양식에 이름·날짜·종류를 적어 올리면 이번 달 신청만 읽어서 확인 화면을 보여 드려요.</p>
-            <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" id="reqTpl">엑셀 양식 내려받기</button><label class="btn sm pri">엑셀 올리기<input type="file" id="reqXls" accept=".xlsx" hidden></label></div>
-            <label class="drop" id="reqDrop" style="padding:14px 10px;margin-top:10px"><b>신청 엑셀을 여기에 끌어다 놓기</b><span>.xlsx · 첫 시트의 머리글(이름, 날짜, 종류)을 찾아 읽어요</span></label>
-            <div class="hint" style="flex-direction:column;gap:3px;margin-top:12px"><span>· 열: 이름, 날짜, 끝 날짜(선택), 종류, 사유(선택), 상태(선택: 반영/대기/거절)</span><span>· 종류: D E N P Q G S F O OH UE CE, OFF·휴(코드는 자동), 연차=F, 생휴=G, 슬립=S, 노조공가=UE, 보수교육=CE</span><span>· 날짜: 엑셀 날짜, 2027-03-05, 3/5, 5 모두 가능</span><span>· 다른 달 날짜와 이미 들어간 신청은 자동으로 빼요</span><span class="faint">· 양식은 나중에 병원 시스템 양식으로 바뀔 예정이에요</span></div>
+            <p class="muted" style="margin:0 0 10px;font-size:12px">병원에서 받은 신청 엑셀(익월스케줄)을 그대로 올리면 지금 열린 달에 넣기 전에 확인 화면을 보여 드려요.</p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" id="reqTpl">엑셀 양식 내려받기</button><button class="btn sm" id="reqSample">샘플 받기</button><label class="btn sm pri">엑셀 올리기<input type="file" id="reqXls" accept=".xlsx" hidden></label></div>
+            <label class="drop" id="reqDrop" style="padding:14px 10px;margin-top:10px"><b>신청 엑셀을 여기에 끌어다 놓기</b><span>.xlsx · 머리글(성 명, 1일~31일, MEMO)을 찾아 읽어요</span></label>
+            <div class="hint" style="flex-direction:column;gap:3px;margin-top:12px"><span>· 모양: 3행 머리글(직원번호, 성 명, 1일~31일, MEMO), 4행부터 한 사람씩. 날짜 칸에 신청 코드</span><span>· 이름: "RN 홍길동"처럼 직급이 붙어도 돼요. 사번이 같으면 같은 사람으로 봐요</span><span>· 종류: D E N P Q G S F O OH UE CE, OFF·휴(코드는 자동), 연차=F, 생휴=G, 슬립=S, 노조공가=UE, 보수교육=CE</span><span>· MEMO: "05일 : 가족 행사12일 : 장기오프"처럼 날짜별 사유가 그 칸 메모로 들어가요</span><span>· 파일에 연·월이 없어서 지금 열린 달에 넣어요. 이미 들어간 신청은 자동으로 빼요</span><span class="faint">· 예전 목록 양식(이름·날짜·종류 열)도 읽어요</span></div>
           </div>
         </div>
       </div>
@@ -1726,11 +1726,16 @@ const XlsxIO = (() => {
     put('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
     put('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => '<sheet name="' + escX(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>');
     put('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-    put('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E9EE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/></cellXfs></styleSheet>');
+    put('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7E9EE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf fontId="1" applyFont="1"/><xf applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>');
     sheets.forEach((s, i) => {
-      const cols = s.widths ? '<cols>' + s.widths.map((w, k) => '<col min="' + (k + 1) + '" max="' + (k + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' : '';
-      const rows = s.rows.map((row, r) => '<row r="' + (r + 1) + '">' + row.map((v, c) => v == null || v === '' ? '' : '<c r="' + colName(c + 1) + (r + 1) + '"' + (r === 0 && s.header !== false ? ' s="1"' : '') + (typeof v === 'number' ? '><v>' + v + '</v></c>' : ' t="inlineStr"><is><t xml:space="preserve">' + escX(v) + '</t></is></c>')).join('') + '</row>').join('');
-      put('xl/worksheets/sheet' + (i + 1) + '.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"' + (i === 0 ? ' tabSelected="1"' : '') + '><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' + cols + '<sheetData>' + rows + '</sheetData></worksheet>');
+      // (v0.19) s.cols: [[시작열, 끝열, 너비]], s.hdr: 머리글 행(1부터, 기본 1), s.title: 굵게 할 행, s.center: 가운데 맞출 열 범위 [a, b], s.freeze: {row, col}
+      const cols = s.cols ? '<cols>' + s.cols.map(([a, b, w]) => '<col min="' + a + '" max="' + b + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' : s.widths ? '<cols>' + s.widths.map((w, k) => '<col min="' + (k + 1) + '" max="' + (k + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' : '';
+      const hdr = (s.hdr || 1) - 1;
+      const sty = (r, c) => r === hdr && s.header !== false ? ' s="1"' : s.title && r === s.title - 1 ? ' s="2"' : s.center && r > hdr && c + 1 >= s.center[0] && c + 1 <= s.center[1] ? ' s="3"' : '';
+      const rows = s.rows.map((row, r) => '<row r="' + (r + 1) + '">' + (row || []).map((v, c) => v == null || v === '' ? '' : '<c r="' + colName(c + 1) + (r + 1) + '"' + sty(r, c) + (typeof v === 'number' ? '><v>' + v + '</v></c>' : ' t="inlineStr"><is><t xml:space="preserve">' + escX(v) + '</t></is></c>')).join('') + '</row>').join('');
+      const fz = s.freeze || { row: hdr + 1, col: 0 };
+      const pane = fz.row || fz.col ? '<pane' + (fz.col ? ' xSplit="' + fz.col + '"' : '') + (fz.row ? ' ySplit="' + fz.row + '"' : '') + ' topLeftCell="' + colName(fz.col + 1) + (fz.row + 1) + '" activePane="' + (fz.row && fz.col ? 'bottomRight' : fz.row ? 'bottomLeft' : 'topRight') + '" state="frozen"/>' : '';
+      put('xl/worksheets/sheet' + (i + 1) + '.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"' + (i === 0 ? ' tabSelected="1"' : '') + '>' + pane + '</sheetView></sheetViews>' + cols + '<sheetData>' + rows + '</sheetData></worksheet>');
     });
     return zip(f);
   }
@@ -1822,7 +1827,7 @@ const CODEPAD = [['D', '데이'], ['E', '이브닝'], ['N', '나이트'], ['P', 
 
 /* ---------- 저장소 ---------- */
 const NS = 'shiftmaker'; // 브라우저 저장 이름 (v0.6과 같은 이름이라 그때 내용이 그대로 이어짐)
-const MAKER_VER = 'v0.18';
+const MAKER_VER = 'v0.19';
 const DB = {
   db: null,
   async open() { if (this.db) return this.db; this.db = await new Promise((res, rej) => { const r = indexedDB.open(NS, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); return this.db; },
@@ -2926,10 +2931,70 @@ function findPerson(name) {
   const s = staffCfg(n); if (s) { i = P().findIndex(p => p.name.trim() === s.name.trim()); if (i >= 0) return i; }
   const base = P().map((p, k) => k).filter(k => P()[k].name.replace(/[A-Za-z]+$/, '') === n.replace(/[A-Za-z]+$/, '') && n.length >= 2); return base.length === 1 ? base[0] : -1;
 }
+// 신청 엑셀 상태 판정 (v0.19: 두 형식이 같이 씀)
+function reqRowStatus(i, x, code) {
+  if (i < 0) return 'noname';
+  if ((ST.yellow[i][x - 1] || ST.reqAdd[i][x - 1]) && ST.grid[i][x - 1] === code) return 'dup';
+  if ((ST.reqList || []).some(q => q.i === i && q.d === x - 1 && q.code === code && q.status !== '거절')) return 'dup';
+  if (ST.grid[i][x - 1] && ST.grid[i][x - 1] !== code && (ST.yellow[i][x - 1] || ST.input[i][x - 1])) return 'conflict';
+  return 'new';
+}
+// 병원 신청 엑셀 이름 칸: "RN 홍길동", "OTRN 이유림B" → 앞의 직급 글자를 뗌
+const reqName = s => String(s || '').trim().replace(/^[A-Za-z]{1,6}[\s.]+(?=\S)/, '').trim();
+// 직원번호(사번)와 이름으로 사람 찾기: 이름이 똑같으면 그 사람, 아니면 사번, 그래도 없으면 비슷한 이름(끝 영문 뗀 이름)
+function findPersonReq(raw, emp) {
+  const nm = reqName(raw); emp = String(emp || '').trim();
+  let i = P().findIndex(p => p.name.trim() === nm || (p.xname || '').trim() === nm); if (i >= 0) return i;
+  if (emp) { i = P().findIndex((p, k) => !isRemoved(k) && String(p.emp || (staffCfg(p.name) || {}).emp || '').trim() === emp); if (i >= 0) return i; }
+  i = findPerson(nm); if (i >= 0) return i;
+  return findPerson(raw);
+}
+// MEMO 칸: "05일 : 아들졸업식12일 : 장기오프" → {5: '아들졸업식', 12: '장기오프'} (붙여 써도, 줄을 바꿔도 됨. "12~14일 : 휴양소"도 됨)
+function splitDayMemo(s) {
+  s = String(s || ''); const by = {}, re = /(\d{1,2})\s*(?:[~\-]\s*(\d{1,2})\s*)?일\s*[:：]\s*/g; const hits = []; let m;
+  while ((m = re.exec(s))) hits.push({ a: +m[1], b: m[2] ? +m[2] : +m[1], at: m.index, end: re.lastIndex });
+  hits.forEach((h, k) => { const t = s.slice(h.end, k + 1 < hits.length ? hits[k + 1].at : s.length).replace(/\s+/g, ' ').trim(); for (let x = h.a; x <= h.b && x <= 31; x++) if (x >= 1) by[x] = by[x] ? by[x] + ', ' + t : t; });
+  const rest = (hits.length ? s.slice(0, hits[0].at) : s).replace(/\s+/g, ' ').trim();
+  return { by, rest };
+}
+// 병원 신청 엑셀(익월스케줄) 형식: 머리글 행에 성명 + 1일~31일 (+ 직원번호, MEMO). 사람마다 한 줄, 날짜 칸에 신청 코드
+function readReqGrid(cells) {
+  const g = (c, r) => { const x = cells[XlsxIO.colName(c) + r]; return x && x.v != null ? String(x.v).trim() : ''; };
+  let hr = 0, col = null;
+  for (let r = 1; r <= 30 && !hr; r++) {
+    const m = { day: {} };
+    for (let c = 1; c <= 60; c++) { const v = g(c, r).replace(/\s/g, ''); if (!v) continue; let k;
+      if ((k = v.match(/^(\d{1,2})일?$/)) && +k[1] >= 1 && +k[1] <= 31 && !m.day[+k[1]]) m.day[+k[1]] = c;
+      else if (/^(성명|이름|간호사|직원명)/.test(v) && !m.name) m.name = c;
+      else if (/^(직원번호|사번|사원번호|직번)/.test(v) && !m.emp) m.emp = c;
+      else if (/^(memo|메모|비고|사유|요청사항)/i.test(v) && !m.memo) m.memo = c; }
+    if (m.name && Object.keys(m.day).length >= 28) { hr = r; col = m; }
+  }
+  if (!hr) return null;
+  const rows = [], T = ST.raw.T, days = Object.keys(col.day).map(Number).sort((a, b) => a - b);
+  let blank = 0;
+  for (let r = hr + 1; r <= 400; r++) {
+    const raw = g(col.name, r), emp = col.emp ? g(col.emp, r) : '';
+    if (!raw && !emp) { if (++blank > 30) break; continue; } blank = 0;
+    if (!raw) continue;
+    const i = findPersonReq(raw, emp), memo = col.memo ? g(col.memo, r) : '', mm = splitDayMemo(memo), seen = new Set();
+    const push = (x, v, code, status) => rows.push({ line: `${r}행: ${raw} ${x}일 ${v || '(코드 없음)'}${mm.by[x] ? ' · ' + mm.by[x] : ''}`, name: reqName(raw), i, d: x <= T ? x - 1 : null, code, status, want: null, memo: mm.by[x] || '', grid: true, x });
+    days.forEach(x => { const v = g(col.day[x], r); if (!v) return; seen.add(x); const code = reqCode(v); push(x, v, code, x > T ? 'outday' : reqRowStatus(i, x, code)); });
+    // 메모에는 날짜가 있는데 날짜 칸이 비어 있는 경우: 종류를 골라서 넣을 수 있게 (기본은 체크 안 함)
+    Object.keys(mm.by).map(Number).sort((a, b) => a - b).forEach(x => { if (seen.has(x)) return; push(x, '', 'OFF', x > T ? 'outday' : i < 0 ? 'noname' : 'nocode'); });
+  }
+  return rows;
+}
 async function readReqXlsx(file) {
   if (!ST.raw) { toast('근무표 엑셀을 먼저 열어 주세요'); return; }
   try {
     const z = await XlsxIO.unzip(new Uint8Array(await file.arrayBuffer())); const book = XlsxIO.parseBook(z);
+    // 1) 병원 신청 엑셀(익월스케줄: 성명 + 1일~31일 + MEMO) 형식을 모든 시트에서 먼저 찾음
+    for (const s of book.sheets) {
+      let gr = null; try { gr = readReqGrid(XlsxIO.parseSheet(z, book, s.path, 400, 60).cells); } catch (e) { gr = null; }
+      if (gr) { if (!gr.length) { toast('신청이 적힌 칸이 없어요'); return; } openReqPreview(gr, { grid: true, sheet: s.name, file: file.name }); return; }
+    }
+    // 2) 목록 형식(이름·날짜·종류 한 줄씩, v0.18까지의 양식)
     const sh = book.sheets.find(s => /신청/.test(s.name)) || book.sheets[0];
     const { cells } = XlsxIO.parseSheet(z, book, sh.path, 3000, 30);
     const g = (c, r) => { const x = cells[XlsxIO.colName(c) + r]; return x && x.v != null ? String(x.v).trim() : ''; };
@@ -2954,48 +3019,56 @@ async function readReqXlsx(file) {
       const days = []; const s0 = new Date(a.y, a.m - 1, a.d), s1 = new Date(b.y, b.m - 1, b.d);
       for (let t = new Date(s0); t <= s1 && days.length < 62; t.setDate(t.getDate() + 1)) if (t.getFullYear() === ST.raw.year && t.getMonth() + 1 === ST.raw.month) days.push(t.getDate());
       if (!days.length) { rows.push({ line, name: nm, i, d: null, code, status: 'other', want, memo }); continue; }
-      days.filter(x => x >= 1 && x <= T).forEach(x => {
-        let status = 'new';
-        if (i < 0) status = 'noname';
-        else if ((ST.yellow[i][x - 1] || ST.reqAdd[i][x - 1]) && ST.grid[i][x - 1] === code) status = 'dup';
-        else if ((ST.reqList || []).some(q => q.i === i && q.d === x - 1 && q.code === code && q.status !== '거절')) status = 'dup';
-        else if (ST.grid[i][x - 1] && (ST.yellow[i][x - 1] || ST.input[i][x - 1])) status = 'conflict';
-        rows.push({ line, name: nm, i, d: x - 1, code, status, want, memo });
-      });
+      days.filter(x => x >= 1 && x <= T).forEach(x => rows.push({ line, name: nm, i, d: x - 1, code, status: reqRowStatus(i, x, code), want, memo }));
     }
     if (!rows.length) { toast('읽을 신청이 없어요'); return; }
     openReqPreview(rows);
   } catch (e) { console.error(e); toast('엑셀을 읽을 수 없어요: ' + e.message); }
 }
 async function downloadReqTemplate() {
-  const names = (P().length ? P().filter((p, i) => !isRemoved(i)).map(p => p.name.trim()) : (CFG.staff || []).map(s => s.name));
-  const mon = ST.raw ? `${ST.raw.year}-${String(ST.raw.month).padStart(2, '0')}` : '';
+  // (v0.19) 병원에서 받는 신청 엑셀(익월스케줄)과 같은 모양: A1 제목, 3행 머리글(직원번호·성 명·1일~31일·MEMO), 4행부터 한 사람씩
+  const list = P().length
+    ? P().map((p, i) => ({ p, i })).filter(o => !isRemoved(o.i)).map(({ p }) => [String(p.emp || (staffCfg(p.name) || {}).emp || ''), p.name.trim()])
+    : (CFG.staff || []).filter(s => !s.removedFrom).sort((a, b) => (a.row || 999) - (b.row || 999)).map(s => [String(s.emp || ''), s.name]);
+  const days = Array.from({ length: 31 }, (_, k) => (k + 1) + '일');
   const blob = await XlsxIO.makeXlsx([
-    { name: '신청', rows: [['이름', '날짜', '끝 날짜', '종류', '사유', '상태']], widths: [12, 14, 14, 10, 34, 10] },
-    { name: '안내', header: false, widths: [16, 70], rows: [
-      ['근무표 메이커 신청 오프 양식', ''], ['', ''],
-      ['이름', '인력 목록의 이름과 같게 적어요. (아래 목록 참고)'],
-      ['날짜', '엑셀 날짜, ' + (mon ? mon + '-05' : '2027-03-05') + ', 3/5, 5 모두 가능. 이번 달이 아닌 날짜는 빼고 읽어요.'],
-      ['끝 날짜', '여러 날 연속 신청일 때만 적어요. 비우면 하루.'],
-      ['종류', 'D E N P Q G S F O OH UE CE 또는 OFF·휴(코드는 자동 결정). 연차=F, 생휴=G, 슬립=S, 노조공가=UE, 보수교육=CE'],
-      ['사유', '선택. 근무표 칸에 메모로 남아요.'],
-      ['상태', '선택. 반영(노란 칸으로) / 대기(목록에만) / 거절(기록만). 비우면 올릴 때 고른 상태.'],
-      ['', ''], ['예시', '김철수 | 2027-03-06 | 2027-03-07 | OFF | 가족 행사 | 반영'], ['', ''],
-      ['인력 목록', ''], ...names.map(n => ['', n]), ['', ''],
-      ['참고', '이 양식은 임시 양식이에요. 병원 시스템 양식이 정해지면 바뀔 수 있어요.']] }]);
-  download(blob, `신청오프_양식${ST.sheet ? '_' + ST.sheet.replace('.', '') : ''}.xlsx`);
-  toast('양식을 내려받았어요');
+    { name: '익월스케줄', title: 1, hdr: 3, center: [5, 35], freeze: { row: 3, col: 4 },
+      cols: [[1, 1, 11], [2, 2, 3], [3, 3, 9], [4, 4, 14.25], [5, 13, 4.375], [14, 35, 5.375], [36, 36, 70]],
+      rows: [['익월스케줄'], [], ['', '', '직원번호', '성 명', ...days, 'MEMO'], ...list.map(([e, n]) => ['', '', e, n])] },
+    { name: '안내', header: false, title: 1, cols: [[1, 1, 16], [2, 2, 90]], freeze: { row: 0, col: 0 }, rows: [
+      ['신청 근무 엑셀 양식', ''], ['', ''],
+      ['모양', '병원에서 받는 신청 엑셀(익월스케줄)과 같아요. 병원에서 받은 파일을 그대로 올려도 돼요.'],
+      ['직원번호', '사번. 이름이 조금 달라도 사번이 같으면 같은 사람으로 연결해요.'],
+      ['성 명', '"RN 홍길동"처럼 앞에 직급이 붙어 있어도 돼요. 인력 목록 이름과 맞춰 찾아요.'],
+      ['1일~31일', '신청 근무 코드: D E N P Q G S F O OH UE CE, OFF·휴(코드는 자동). 연차=F, 생휴=G, 슬립=S, 노조공가=UE, 보수교육=CE'],
+      ['MEMO', '날짜별 사유: "05일 : 가족 행사"처럼 적어요. 여러 날은 이어 쓰거나 줄을 바꿔도 돼요. 근무표 칸 메모로 들어가요.'],
+      ['', 'MEMO에 날짜는 있는데 날짜 칸이 비어 있으면, 올릴 때 종류를 골라서 넣을 수 있어요.'],
+      ['연·월', '이 파일에는 연·월이 없어요. 메이커에서 열려 있는 달(시트)에 넣어요. 다음 달 신청이면 다음 달 시트를 연 뒤 올려 주세요.'],
+      ['상태', '올릴 때 고른 상태로 넣어요: 반영(노란 칸으로) / 대기(목록에만).'],
+      ['', ''], ['예시', '41272 | RN 홍길동 | 5일 칸에 F, 6일 칸에 P | MEMO: 05일 : 가족 행사06일 : 개인사유'],
+      ['', ''], ['참고', '예전 목록 양식(이름·날짜·끝 날짜·종류·사유·상태 열)도 그대로 읽어요.']] }]);
+  download(blob, `신청근무_양식${ST.sheet ? '_' + ST.sheet.replace('.', '') : ''}.xlsx`);
+  toast('양식을 내려받았어요 (병원 신청 엑셀과 같은 모양)');
 }
 
-function openReqPreview(rows) {
-  const lbl = { new: ['st-new', '새 신청'], dup: ['st-dup', '이미 있음'], conflict: ['st-bad', '다른 값 있음'], noname: ['st-chk', '이름 확인'], nodate: ['st-chk', '날짜 없음'], other: ['st-dup', '다른 달'] };
+function openReqPreview(rows, info) {
+  info = info || {};
+  const lbl = { new: ['st-new', '새 신청'], dup: ['st-dup', '이미 있음'], conflict: ['st-bad', '다른 값 있음'], noname: ['st-chk', '이름 확인'], nodate: ['st-chk', '날짜 없음'], other: ['st-dup', '다른 달'], nocode: ['st-chk', '메모만 있음'], outday: ['st-dup', '이 달에 없는 날'] };
   ST.reqRows = rows;
-  const ok = rows.filter(r => r.status === 'new' || r.status === 'conflict').length;
-  $('#reqBody').innerHTML = `<h2 style="margin:0 0 4px">신청 ${rows.length}건 읽음</h2><p class="muted" style="margin:0 0 12px;font-size:12px">'새 신청'과 '다른 값 있음'(체크한 것만)을 노란 칸으로 넣어요. 이름이 틀렸으면 고르세요.</p>
+  const off = r => r.status === 'dup' || r.status === 'other' || r.status === 'outday';
+  const ppl = new Set(rows.map(r => r.name)).size, nc = rows.filter(r => r.status === 'nocode').length, od = rows.filter(r => r.status === 'outday').length;
+  const head = info.grid
+    ? `<p class="muted" style="margin:0 0 6px;font-size:12px">병원 신청 엑셀(시트 '${esc(info.sheet)}')을 읽었어요. ${ppl}명, 신청 ${rows.length}건.</p>
+       <p style="margin:0 0 10px;font-size:12.5px">이 파일에는 연·월이 없어서 지금 열린 <b>${ST.raw.year}년 ${ST.raw.month}월</b>(${esc(ST.sheet || '')})에 넣어요. 다른 달이면 취소하고 그 달 시트를 연 뒤 다시 올려 주세요.</p>`
+      + (nc ? `<p class="muted" style="margin:0 0 8px;font-size:12px">· '메모만 있음' ${nc}건: MEMO에 날짜는 있는데 날짜 칸이 비어 있어요. 종류를 고르고 체크하면 넣어요.</p>` : '')
+      + (od ? `<p class="muted" style="margin:0 0 8px;font-size:12px">· '이 달에 없는 날' ${od}건: 이번 달은 ${ST.raw.T}일까지라 빼요.</p>` : '')
+    : `<p class="muted" style="margin:0 0 12px;font-size:12px">'새 신청'과 '다른 값 있음'(체크한 것만)을 노란 칸으로 넣어요. 이름이 틀렸으면 고르세요.</p>`;
+  const codeCell = (r, k) => r.status === 'nocode' ? `<select data-rc="${k}">${['OFF', 'D', 'E', 'N', 'P', 'Q', 'G', 'S', 'F', 'O', 'OH', 'UE', 'CE'].map(c => `<option value="${c}">${c === 'OFF' ? 'OFF(자동)' : c}</option>`).join('')}</select>` : esc(r.code === 'OFF' ? 'OFF(자동)' : r.code);
+  $('#reqBody').innerHTML = `<h2 style="margin:0 0 4px">신청 ${rows.length}건 읽음</h2>${head}
    <div style="overflow:auto;max-height:52vh"><table class="imptbl"><thead><tr><th></th><th>원문</th><th>이름</th><th>날짜</th><th>종류</th><th>상태</th><th>넣을 상태</th></tr></thead><tbody>
-   ${rows.map((r, k) => `<tr class="${r.status === 'dup' || r.status === 'other' ? 'dim' : ''}"><td><input type="checkbox" data-rk="${k}" ${r.status === 'new' ? 'checked' : ''} ${r.status === 'dup' || r.status === 'other' || r.status === 'nodate' ? 'disabled' : ''}></td><td class="raw">${esc(r.line)}</td>
+   ${rows.map((r, k) => `<tr class="${off(r) ? 'dim' : ''}"><td><input type="checkbox" data-rk="${k}" ${r.status === 'new' ? 'checked' : ''} ${off(r) || r.status === 'nodate' ? 'disabled' : ''}></td><td class="raw">${esc(r.line)}</td>
      <td><select data-rn="${k}" class="${r.status === 'noname' ? 'need' : ''}"><option value="-1">선택</option>${P().map((p, i) => `<option value="${i}" ${r.i === i ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>
-     <td>${r.d == null ? '-' : ST.raw.month + '/' + (r.d + 1)}</td><td>${esc(r.code === 'OFF' ? 'OFF(자동)' : r.code)}</td><td><span class="${lbl[r.status][0]}">${lbl[r.status][1]}${r.status === 'conflict' ? ' (' + esc(ST.grid[r.i][r.d]) + ')' : ''}</span></td><td class="faint">${r.want ? esc(r.want) : '아래에서 고름'}</td></tr>`).join('')}
+     <td>${r.d == null ? (r.x ? r.x + '일' : '-') : ST.raw.month + '/' + (r.d + 1)}</td><td>${codeCell(r, k)}</td><td><span class="${lbl[r.status][0]}">${lbl[r.status][1]}${r.status === 'conflict' ? ' (' + esc(ST.grid[r.i][r.d]) + ')' : ''}</span></td><td class="faint">${r.want ? esc(r.want) : '아래에서 고름'}</td></tr>`).join('')}
    </tbody></table></div>
    <div class="wfoot"><button class="btn" id="reqCancel">취소</button><span class="sp"></span><label class="muted" style="font-size:12px">상태가 비어 있으면 <select id="reqStatus"><option value="반영">반영 (노란 칸으로)</option><option value="대기">대기 (목록에만)</option></select></label><button class="btn pri" id="reqApply">선택한 신청 넣기</button></div>`;
   $('#reqmod').classList.add('on');
@@ -3006,7 +3079,8 @@ function applyReqRows() {
   $$('#reqBody input[data-rk]').forEach(cb => {
     if (!cb.checked) return; const r = ST.reqRows[+cb.dataset.rk];
     const i = +$(`#reqBody select[data-rn="${cb.dataset.rk}"]`).value; if (i < 0 || r.d == null) return;
-    const st = r.want || def; (groups[st] = groups[st] || []).push({ i, d: r.d, code: r.code, memo: r.memo || r.line });
+    const rc = $(`#reqBody select[data-rc="${cb.dataset.rk}"]`), code = rc ? rc.value : r.code; // 메모만 있던 날은 고른 종류
+    const st = r.want || def; (groups[st] = groups[st] || []).push({ i, d: r.d, code, memo: r.memo || (r.grid ? '' : r.line) });
   });
   const n = Object.values(groups).reduce((a, g) => a + g.length, 0);
   if (!n) { toast('넣을 신청이 없어요'); return; }
@@ -4086,6 +4160,7 @@ function bind() {
     if (t.closest('[data-applyprop]')) { applyProp(); return; }
     // 신청
     if (t.id === 'reqTpl') { downloadReqTemplate(); return; }
+    if (t.id === 'reqSample') { dlSample('sampleReq'); return; }
     if (t.id === 'fileDel') { closeFile(); return; }
     if (t.id === 'mkNext') { createNextMonth(); return; }
     const vd = t.closest('[data-vdel]'); if (vd) { deleteVirtual(vd.dataset.vdel); return; }
@@ -4205,7 +4280,7 @@ function askConfirm(o, text) {
 
 // 샘플 파일 받기 (v0.17.5): 가명으로 바꾼 예시 기준서·근무표. GitHub Pages의 같은 폴더에 있음
 function dlSample(k) {
-  const [href, name] = k === 'sampleGuide' ? ['sample-guide.docx', '기준서(샘플).docx'] : ['sample-schedule.xlsx', '근무표(샘플).xlsx'];
+  const [href, name] = k === 'sampleGuide' ? ['sample-guide.docx', '기준서(샘플).docx'] : k === 'sampleReq' ? ['sample-request.xlsx', '신청근무(샘플).xlsx'] : ['sample-schedule.xlsx', '근무표(샘플).xlsx'];
   const a = document.createElement('a'); a.href = href; a.download = name; document.body.append(a); a.click(); setTimeout(() => a.remove(), 1000);
   toast(name + ' 받는 중이에요. 이름은 모두 가명이에요.');
 }
