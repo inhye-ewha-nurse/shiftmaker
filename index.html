@@ -756,7 +756,17 @@ const Engine = (() => {
   function requiredFor(day, cfg) {
     const st = cfg.staffing;
     if (!st) return { D: null, E: null, N: null };
-    let base = day.dow === 0 ? st.sun : day.dow === 6 ? st.sat : day.dow <= 3 ? st.mon_wed : st.thu_fri;
+    let base;
+
+switch (day.dow) {
+  case 0: base = st.sun; break;           // 일요일
+  case 1: base = st.mon_wed_fri; break;   // 월요일
+  case 2: base = st.tue_thu; break;       // 화요일
+  case 3: base = st.mon_wed_fri; break;   // 수요일
+  case 4: base = st.tue_thu; break;       // 목요일
+  case 5: base = st.mon_wed_fri; break;   // 금요일
+  case 6: base = st.sat; break;           // 토요일
+}
     base = Object.assign({ D: null, E: null, N: null }, base || {});
     const h = day.hol ? (st.holiday || st.sat_holiday || (cfg.noGuide ? null : { D: 3, E: 3, N: 3 })) : null;
     if (h) { const mn = (a, b) => a == null ? (b ?? null) : b == null ? a : Math.min(a, b); base = { D: mn(base.D, h.D), E: mn(base.E, h.E), N: mn(base.N, h.N) }; }
